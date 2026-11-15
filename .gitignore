@@ -41,6 +41,7 @@
 /sub/
 
 # App build/cache output
+/.wrangler/
 /apps/ops/frontend/node_modules/
 /apps/ops/frontend/dist/
 /apps/ops/static/

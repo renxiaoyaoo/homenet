@@ -1,12 +1,28 @@
 # Mihomo Ops
 
-这里放的是树莓派本机 Mihomo 的运维脚本。
+这里放树莓派本机的 Mihomo 更新和 HomeNet Ops 临时分流脚本，不保存长期配置源。
 
 - `update-mihomo-config.sh`：拉取线上配置，变化时校验并热更新
+- `apply-ops-routing-overlay.py`：刷新后重新挂接 Ops 临时分流 providers
 
-这些脚本只负责本机 Mihomo 服务，不参与 Cloudflare Worker 构建，也不读取其他服务目录里的内部文件。
+## 配置事实源与运行流程
 
-`update-mihomo-config.sh` 在成功应用新配置后清理 Mihomo DNS 缓存，但保留持久化 Fake-IP 映射，避免客户端仍缓存旧地址时发生域名错配。家庭自己的直连域名应加入 `fake-ip-filter`，直接返回真实地址。
+长期配置只编辑私有 `sub` 仓库的 `config-source/**`，提交并推送后由 Cloudflare
+生成受保护的 `config.yaml`。Pi 每 6 小时检查线上 ETag；内容变化时依次下载、挂接
+Ops 临时规则、用 Mihomo 校验、替换运行配置、reload，并清理 DNS 缓存。失败时保留或
+恢复上一份可用配置。
+
+`/home/pi/network/mihomo/` 只保存下载配置、provider 文件、缓存、Dashboard UI 和
+Ops 临时规则，不手工维护长期配置。自定义 DNS、代理组和规则分别修改：
+
+- `sub/config-source/common/dns/*.yaml`
+- `sub/config-source/common/groups/*.yaml`
+- `sub/config-source/common/rules/*.yaml`
+- `sub/config-source/rules/*.yaml`
+
+Ops 临时规则写入 `mihomo/rules/ops-routing-*.yaml`；需要永久保留时，使用
+`./homenet routing commit --confirm-permanent` 写回 `sub/config-source/rules/*.yaml`，
+再按 `sub` 仓库流程提交。不要把长期规则留在 `mihomo/` 运行目录。
 
 本机私有更新参数默认放在 `/home/pi/.config/secrets/mihomo-update.env`：
 
@@ -27,7 +43,7 @@ install -m 600 /home/pi/network/maintenance/mihomo/mihomo-update.env.example /ho
 - `headers`：最近一次下载响应头
 - `update.lock`：由 `flock` 管理的进程锁；进程退出或异常终止后自动释放
 
-systemd timer 每 15 分钟执行一次检查。脚本按 `config.etag` 发 `If-None-Match`，服务端返回 `304` 或相同 ETag 时直接跳过。
+systemd timer 每 6 小时执行一次检查。脚本按 `config.etag` 发 `If-None-Match`，服务端返回 `304` 或相同 ETag 时直接跳过。
 
 如果本地文件已经是新内容，但运行中的 Mihomo 还没应用，可以手动执行一次：
 

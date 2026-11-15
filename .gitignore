@@ -23,8 +23,18 @@
 /ops
 /ops-runtime-leftover/
 
-# Mihomo runtime data, subscriptions, cache, generated rules, and downloaded UI/data
-/mihomo/
+# Mihomo runtime/downloaded data. Long-lived configuration belongs in the
+# tracked private subscription source under sub/config-source, not here.
+/mihomo/config.yaml
+/mihomo/config.yaml.bak
+/mihomo/config.yaml.download
+/mihomo/*.dat
+/mihomo/*.metadb
+/mihomo/*.mmdb
+/mihomo/cache.db
+/mihomo/proxies/
+/mihomo/rules/
+/mihomo/ui/
 
 # Workspace projects with their own repositories
 /homenet-console/

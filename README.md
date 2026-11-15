@@ -54,7 +54,7 @@ tools/          轻量 CLI 实现
 runtime/        本机生成状态，不进入 Git
 ```
 
-私有部署通常还会在工作目录产生 `docker-compose.yml`、`.env`、`adguard/`、`mihomo/`、`wg-easy/` 等运行文件；它们不属于公开 core。
+私有部署通常还会在工作目录产生 `docker-compose.yml`、`.env`、`adguard/`、`mihomo/`、`wg-easy/` 等运行文件；它们不属于公开 core。`mihomo/` 仅是运行目录，长期 Mihomo 配置应保存在私有、可跟踪的配置源中。
 
 ## 部署边界
 

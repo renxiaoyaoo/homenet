@@ -70,8 +70,8 @@ rm -f /root/wifi-radio1-guard.sh /tmp/wifi-radio1-guard.log /tmp/wifi-radio1-gua
 
 检修通道应使用独立 Ops SSID 和独立 maintenance subnet，不要复用 Guest / IoT / 主 LAN。
 
-完整架构、Wi-Fi 用途、Ops 检修网、验证和回滚边界维护在公开 runbook：
+通用架构、部署和故障排查维护在项目主入口：
 
 ```text
-/home/pi/network/docs/maintenance.md
+/home/pi/network/README.md
 ```

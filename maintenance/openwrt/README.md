@@ -7,6 +7,8 @@
 - `mihomo-policy-on.sh`：把需要代理的 LAN 流量策略路由到 Pi。
 - `mihomo-policy-off.sh`：移除 LAN 到 Pi 的策略路由。
 - `mihomo-watchdog.sh`：维持 Pi 代理/DNS 故障回退；另在 WAN 已连接但路由器本机对两个公网地址连续约 5 分钟不可达时，仅重拨 WAN 一次，重拨间隔至少 30 分钟。不会重启路由器或无线。检查记录：`logread | grep mihomo-watchdog`。
+- `strict-egress-on.sh`：保留 Pi 的公网 IPv6，阻止普通 LAN 客户端以原生 IPv6、外部 53 或 853 绕开家庭 DNS/代理，并把公网 IPv6 的 80/443/51820 入站限定到 Pi。
+- `strict-egress-off.sh`：显式回滚上述规则；日常恢复优先使用变更前的 `/root/firewall.*.backup`。
 - `wifi-radio1-guard.sh`：主路由 5G radio1 启动失败后的重试。开机 45 秒后才检查；仅在 radio1 未起来时执行 `wifi up radio1`，两次尝试至少间隔 3 分钟，不重启已在线的无线。线上安装位置是 `/root/wifi-radio1-guard.sh`，cron 每分钟运行一次。
 - `presence-report.sh`：OpenWrt / WRT Room presence 上报脚本。线上 `presence-watch` 每 5 秒检查一次，变化稳定约 8 秒后立即上报；cron 每分钟仅作心跳兜底。
 
@@ -69,6 +71,36 @@ rm -f /root/wifi-radio1-guard.sh /tmp/wifi-radio1-guard.log /tmp/wifi-radio1-gua
 不要把现有 main / IoT / guest SSID 改造成检修网；这些 SSID 已经有明确职责。
 
 检修通道应使用独立 Ops SSID 和独立 maintenance subnet，不要复用 Guest / IoT / 主 LAN。
+
+## 严格出口策略
+
+在主路由的私有 `/root/strict-egress.env` 中配置 Pi 的 MAC 和对外服务使用的
+稳定 IPv6；不要把真实值提交到仓库：
+
+```sh
+PI_MAC='00:00:00:00:00:00'
+PI_PUBLIC_HOST='home.example.com'
+# Alternatively, use PI_PUBLIC_IPV6 when the address is genuinely static.
+# PI_PUBLIC_IPV6='2001:db8::5'
+```
+
+应用前先备份，语法检查后再启用：
+
+```sh
+uci export firewall > /root/firewall.before-strict-egress.backup
+sh -n /root/strict-egress-on.sh
+/root/strict-egress-on.sh
+```
+
+动态前缀环境应定时重新解析 DDNS；脚本只有在目标地址实际变化时才重载防火墙，
+并会先验证解析出的 IPv6 当前确实属于配置的 Pi MAC：
+
+```text
+*/5 * * * * /root/strict-egress-on.sh >>/tmp/strict-egress.log 2>&1
+```
+
+该策略只阻断从主 LAN 转发到 WAN 的客户端 IPv6。路由器自身 IPv6、Pi 的
+IPv6 出入站、WireGuard 回家入口、LAN 内 IPv6 和独立 Ops 检修网保持可用。
 
 通用架构、部署和故障排查维护在项目主入口：
 

@@ -49,7 +49,6 @@ STATE: dict[str, Any] = {
 ROUTING_POLICIES = {
     "DIRECT": {"provider": "ops-routing-direct", "label": "DIRECT"},
     "PROXY": {"provider": "ops-routing-proxy", "label": "PROXY"},
-    "PROXY-JAPAN": {"provider": "ops-routing-japan", "label": "PROXY-JAPAN"},
     "AI-NODES": {"provider": "ops-routing-ai", "label": "AI-NODES"},
     "IPV6-NODES": {"provider": "ops-routing-ipv6", "label": "IPV6-NODES"},
 }
@@ -941,7 +940,7 @@ async def mihomo_snapshot() -> dict[str, Any]:
         async with session.get(f"{MIHOMO_URL}/proxies") as resp:
             proxies = await resp.json()
         proxy_map = proxies.get("proxies") or {}
-        for name in ["PROXY", "PROXY-AUTO", "PROXY-JAPAN", "AI-AUTO", "AI-NODES", "GLOBAL"]:
+        for name in ["PROXY", "PROXY-AUTO", "AI-AUTO", "AI-NODES", "GLOBAL"]:
             item = proxy_map.get(name)
             if item:
                 result["groups"].append({"name": name, "type": item.get("type"), "now": item.get("now")})
@@ -1042,7 +1041,7 @@ async def probe_network_diagnostics(metadata: dict[str, Any]) -> dict[str, Any]:
         group_text = ", ".join(f"{item['name']}={item.get('now')}" for item in mihomo.get("groups", [])[:5])
         conn_count = int(mihomo.get("connections") or 0)
         status = "warn" if conn_count >= 300 else "ok"
-        checks.append(check("mihomo-current", "Mihomo 当前出口", status, f"{group_text}; connections={conn_count}", "外网慢时先看 PROXY/PROXY-JAPAN/AI-AUTO 当前选中节点。", mihomo_entry))
+        checks.append(check("mihomo-current", "Mihomo 当前出口", status, f"{group_text}; connections={conn_count}", "外网慢时先看 PROXY/AI-AUTO 当前选中节点。", mihomo_entry))
         if APPLE_HOME_HUB_IP:
             apns = [
                 row for row in mihomo.get("apple_home_hub", [])
@@ -1071,7 +1070,7 @@ async def probe_network_diagnostics(metadata: dict[str, Any]) -> dict[str, Any]:
         detail = "国内直连正常，Google/GitHub 超时；问题优先在国外出口、代理节点或规则链路。"
         if room_warn:
             detail += " 卧室回程偏弱，会叠加影响卧室设备。"
-        next_action = "先打开 Mihomo，把 PROXY-JAPAN 手动切到 JP-1/JP-2/JP-3/JP-4 中可用的节点；仍慢再看分流规则或临时把目标域名指定到稳定组。"
+        next_action = "先打开 Mihomo，看 PROXY 和 AI-AUTO 当前选中的节点；仍慢再看分流规则。"
         summary = next_action
         verdict_status = "bad"
     elif room_warn or weak_clients:
@@ -1309,7 +1308,7 @@ def ensure_overlay() -> None:
     providers = config.setdefault("rule-providers", {})
     rules = config.setdefault("rules", [])
     overlay = []
-    for policy in ["DIRECT", "PROXY-JAPAN", "AI-NODES", "IPV6-NODES", "PROXY"]:
+    for policy in ["DIRECT", "AI-NODES", "IPV6-NODES", "PROXY"]:
         provider = ROUTING_POLICIES[policy]["provider"]
         providers[provider] = {"type": "file", "behavior": "classical", "format": "yaml", "path": f"./rules/{provider}.yaml"}
         overlay.append(f"RULE-SET,{provider},{policy}")

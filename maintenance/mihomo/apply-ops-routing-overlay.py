@@ -15,7 +15,6 @@ import yaml
 
 POLICIES = [
     ("ops-routing-direct", "DIRECT"),
-    ("ops-routing-japan", "PROXY-JAPAN"),
     ("ops-routing-ai", "AI-NODES"),
     ("ops-routing-ipv6", "IPV6-NODES"),
     ("ops-routing-proxy", "PROXY"),

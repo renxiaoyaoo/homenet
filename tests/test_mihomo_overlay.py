@@ -28,13 +28,12 @@ class MihomoOverlayTest(unittest.TestCase):
 
         self.assertEqual(result["dns"], source["dns"])
         self.assertEqual(result["proxy-groups"], source["proxy-groups"])
-        self.assertEqual(result["rules"][5:], source["rules"])
+        self.assertEqual(result["rules"][4:], source["rules"])
         self.assertEqual(result["rule-providers"]["my-direct"], source["rule-providers"]["my-direct"])
         self.assertEqual(
-            result["rules"][:5],
+            result["rules"][:4],
             [
                 "RULE-SET,ops-routing-direct,DIRECT",
-                "RULE-SET,ops-routing-japan,PROXY-JAPAN",
                 "RULE-SET,ops-routing-ai,AI-NODES",
                 "RULE-SET,ops-routing-ipv6,IPV6-NODES",
                 "RULE-SET,ops-routing-proxy,PROXY",

@@ -309,7 +309,7 @@ function buildHomeIncident(state: State): HomeIncident {
       status: "warn",
       title: "代理路径异常",
       summary: "国内网络正常，但 Google/GitHub 或当前出口异常，问题集中在 Mihomo 节点/分流。",
-      action: "打开 Mihomo，切换 PROXY / PROXY-JAPAN / AI-AUTO 当前节点。",
+      action: "打开 Mihomo，切换 PROXY / AI-AUTO 当前节点。",
       entry: mihomo?.entry,
       evidence: evidence(google, github, mihomo)
     };
@@ -756,7 +756,7 @@ function RoutingView() {
         <div className="routingForm">
           <label><span>网站</span><input value={target} onChange={(event) => setTarget(event.target.value)} placeholder="example.com 或完整网址" /></label>
           <label><span>出口</span><select value={policy} onChange={(event) => setPolicy(event.target.value)}>
-            {(rules.policies || [{ id: "PROXY", label: "PROXY" }, { id: "PROXY-JAPAN", label: "PROXY-JAPAN" }, { id: "DIRECT", label: "DIRECT" }]).map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+            {(rules.policies || [{ id: "PROXY", label: "PROXY" }, { id: "DIRECT", label: "DIRECT" }]).map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select></label>
           <label><span>有效期</span><select value={duration} onChange={(event) => setDuration(event.target.value)}>
             <option value="1h">1 小时</option>

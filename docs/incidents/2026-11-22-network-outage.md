@@ -48,7 +48,7 @@
 - 增加 `homenet snapshot`，生成私有事故快照、Git/运行态证据和 SHA-256 清单。
 - Mihomo watchdog 只负责代理/DNS 回退；WAN 重拨拆为独立且默认禁用的工具。
 - 当前运行的容器镜像锁定到不可变 digest；HomeNet Ops 增加独立 liveness 健康检查。
-- Worker 凭据建立本机 0600 源副本与 chezmoi/age 加密恢复副本；Cloudflare Secrets 只作为运行副本。
+- Worker 凭据建立本机 0600 源副本与 chezmoi/age 加密恢复副本；Cloudflare Secrets 只作为运行副本。`sub` 已重写 `wrangler.jsonc` 历史，只保留当前无明文版本；其他设备上的旧克隆必须重新克隆，不能继续普通 pull。
 
 ## 未经验证不得声称完成的项目
 

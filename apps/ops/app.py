@@ -1053,13 +1053,15 @@ async def probe_network_diagnostics(metadata: dict[str, Any]) -> dict[str, Any]:
                 "ssh", "-F", "none", "-i", "/root/.ssh/id_ed25519", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
                 "-o", "StrictHostKeyChecking=accept-new", studio_target,
                 "curl --noproxy '*' -sS -o /dev/null -w 'domestic:%{http_code}:%{time_total}\\n' --max-time 8 https://www.baidu.com; "
-                "curl --noproxy '*' -sS -o /dev/null -w 'proxy:%{http_code}:%{time_total}\\n' --max-time 10 https://www.google.com/generate_204",
+                "curl --noproxy '*' -sS -o /dev/null -w 'proxy:%{http_code}:%{time_total}\\n' --max-time 10 https://www.google.com/generate_204; "
+                "curl --noproxy '*' -sS -o /dev/null -w 'apple:%{http_code}:%{time_total}\\n' --max-time 8 http://captive.apple.com/hotspot-detect.html",
             ], timeout=15)
             values = {line.split(":", 1)[0]: line.split(":", 1)[1] for line in client_text.splitlines() if ":" in line}
             domestic = values.get("domestic", "")
             proxy = values.get("proxy", "")
-            status = "ok" if domestic.startswith(("200:", "204:")) and proxy.startswith(("200:", "204:")) else "bad"
-            checks.append(check("studio-transparent-path", "Studio 真实客户端路径", status, f"domestic={domestic or '?'}; proxy={proxy or '?'}", "普通有线客户端失败时检查 DHCP、DNS 与透明代理，不以 Pi 显式代理探测代替。"))
+            apple = values.get("apple", "")
+            status = "ok" if all(value.startswith(("200:", "204:")) for value in (domestic, proxy, apple)) else "bad"
+            checks.append(check("studio-transparent-path", "Studio 真实客户端路径", status, f"domestic={domestic or '?'}; proxy={proxy or '?'}; apple={apple or '?'}", "普通客户端失败时检查 DHCP、DNS、透明代理和 Apple 联网检测，不以 Pi 显式代理探测代替。"))
         except Exception as exc:
             checks.append(check("studio-transparent-path", "Studio 真实客户端路径", "unknown", f"{type(exc).__name__}: Studio 可能休眠或 SSH 不可用。", "这不是网络失败证据；唤醒 Studio 后重测。"))
 
@@ -1083,7 +1085,7 @@ async def probe_network_diagnostics(metadata: dict[str, Any]) -> dict[str, Any]:
             elif apns:
                 checks.append(check("apple-home-hub-apns", "Apple 家庭中枢远程链路", "ok", f"{apns[0]['host']}:{apns[0]['port']} via DIRECT"))
             else:
-                checks.append(check("apple-home-hub-apns", "Apple 家庭中枢远程链路", "warn", "当前未发现 Apple TV 的 APNs 长连接。", "确认 Apple TV 已开机联网，并在家庭 App 的“家庭中枢与桥接器”中显示已连接。"))
+                checks.append(check("apple-home-hub-apns", "Apple 家庭中枢远程链路", "unknown", "当前采样未发现 Apple TV 的 APNs 长连接，不能据此判定故障。", "仅当家庭 App 同时显示中枢离线时，再检查 Apple TV 和 push.apple.com 的 DIRECT 规则。"))
     except Exception as exc:
         checks.append(check("mihomo-current", "Mihomo 当前出口", "warn", f"{type(exc).__name__}", "无法读取控制器时进入 Mihomo Dashboard。", mihomo_entry))
 

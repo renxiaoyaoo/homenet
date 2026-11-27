@@ -1,4 +1,5 @@
 import asyncio
+import json
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -6,6 +7,32 @@ from apps.ops import app
 
 
 class ConsoleDiagnosticsTest(unittest.TestCase):
+    def test_room_backhaul_uses_design_threshold(self) -> None:
+        stations = [{"mac": "02:00:00:00:00:01", "signal": -77, "inactive_ms": 10}]
+        result = app.weak_wifi_items(stations, {}, threshold=-72)
+        self.assertEqual(len(result), 1)
+
+    def test_routing_write_is_rejected_when_disabled(self) -> None:
+        with patch.object(app, "ROUTING_WRITE_ENABLED", False):
+            response = asyncio.run(app.api_routing_add(None))
+        self.assertEqual(response.status, 403)
+        self.assertFalse(json.loads(response.body)["ok"])
+
+    def test_failed_routing_change_rolls_back_store_and_runtime(self) -> None:
+        before = {"entries": [{"id": "old"}], "permanent_candidates": []}
+        after = {"entries": [{"id": "new"}], "permanent_candidates": []}
+        item = {"value": "example.com", "policy": "PROXY"}
+        with (
+            patch.object(app, "save_routing_store") as save,
+            patch.object(app, "apply_routing", AsyncMock(side_effect=[(False, "reload failed"), (True, "restored")])),
+            patch.object(app, "audit_routing") as audit,
+        ):
+            ok, detail = asyncio.run(app.apply_routing_change(before, after, "rule-add", item))
+        self.assertFalse(ok)
+        self.assertIn("rollback succeeded", detail)
+        self.assertEqual([call.args[0] for call in save.call_args_list], [after, before])
+        self.assertEqual(audit.call_args.args[1], "rolled-back")
+
     def test_wifi_errors_reports_group_key_failure(self) -> None:
         result = app.parse_wifi_errors("hostapd: WPA: group key handshake failed")
         self.assertEqual(result["status"], "warn")

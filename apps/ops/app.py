@@ -3,6 +3,7 @@ import ipaddress
 import json
 import os
 import re
+import shlex
 import time
 from pathlib import Path
 from typing import Any
@@ -21,16 +22,20 @@ MIHOMO_RUNTIME_CONFIG = os.getenv("MIHOMO_RUNTIME_CONFIG", "/root/.config/mihomo
 MIHOMO_CONFIG_WRITE = Path(os.getenv("MIHOMO_CONFIG_WRITE", "/mihomo-config/config.yaml")).resolve()
 APPLE_HOME_HUB_IP = os.getenv("APPLE_HOME_HUB_IP", "").strip()
 ROUTING_RULES_STORE = Path(os.getenv("ROUTING_RULES_STORE", "/runtime/routing/rules.json")).resolve()
+ROUTING_AUDIT_LOG = Path(os.getenv("ROUTING_AUDIT_LOG", "/runtime/routing/audit.jsonl")).resolve()
 ROUTING_RULE_DIR = Path(os.getenv("ROUTING_RULE_DIR", "/mihomo-rules")).resolve()
 REFRESH = float(os.getenv("REFRESH", "60"))
 NETWORK_DIAGNOSTICS_INTERVAL = float(os.getenv("NETWORK_DIAGNOSTICS_INTERVAL", "300"))
 PORT = int(os.getenv("PORT", "9999"))
+ROUTING_WRITE_ENABLED = os.getenv("HOMENET_ROUTING_WRITE_ENABLED", "0") == "1"
 OPENWRT_HOST = os.getenv("OPENWRT_HOST", "192.168.50.1")
 OPENWRT_USER = os.getenv("OPENWRT_USER", "root")
 ROOM_AP_IP = os.getenv("ROOM_AP_IP", "192.168.50.2")
 ROOM_AP_LOCAL_IP = os.getenv("ROOM_AP_LOCAL_IP", "192.168.51.1")
 HOMENET_SERVER_IP = os.getenv("HOMENET_SERVER_IP", "127.0.0.1")
 OPENWRT_WAN_INTERFACE = os.getenv("OPENWRT_WAN_INTERFACE", "wan")
+MAC_STUDIO_SSH_HOST = os.getenv("MAC_STUDIO_SSH_HOST", "").strip()
+MAC_STUDIO_SSH_USER = os.getenv("MAC_STUDIO_SSH_USER", "").strip()
 
 STATE: dict[str, Any] = {
     "ok": False,
@@ -978,11 +983,17 @@ async def probe_network_diagnostics(metadata: dict[str, Any]) -> dict[str, Any]:
     checks: list[dict[str, Any]] = []
     facts: dict[str, Any] = {}
     names = device_names_by_mac(metadata)
+    relay_ssid = expected_wifi(metadata, "relay_5g")
+    relay_station_command = (
+        "for iface in $(iw dev 2>/dev/null | awk '$1 == \"Interface\" {print $2}'); do "
+        f"iw dev \"$iface\" info 2>/dev/null | grep -Fq -- {shlex.quote('ssid ' + relay_ssid)} || continue; "
+        "iw dev \"$iface\" station dump 2>/dev/null; done"
+    ) if relay_ssid else "true"
     command = (
         "echo __PING_CN__; ping -c 4 -W 2 223.5.5.5 2>/dev/null || true; "
         "echo __PING_CF__; ping -c 4 -W 2 1.1.1.1 2>/dev/null || true; "
         "echo __MAIN_5G__; iw dev wlan1 station dump 2>/dev/null || true; "
-        "echo __RELAY__; iw dev wlan1-1 station dump 2>/dev/null || true"
+        f"echo __RELAY__; {relay_station_command}"
     )
     mihomo_entry = service_local_url(metadata, "mihomo")
     try:
@@ -1006,7 +1017,7 @@ async def probe_network_diagnostics(metadata: dict[str, Any]) -> dict[str, Any]:
         ))
         main_weak = weak_wifi_items(parse_station_dump(extract_block(text, "__MAIN_5G__", "__RELAY__")), names)
         relay_stations = parse_station_dump(extract_block(text, "__RELAY__"))
-        relay_weak = weak_wifi_items(relay_stations, names, threshold=-80)
+        relay_weak = weak_wifi_items(relay_stations, names, threshold=-72)
         facts["main_weak_clients"] = main_weak
         facts["relay_weak_clients"] = relay_weak
         if main_weak:
@@ -1034,6 +1045,23 @@ async def probe_network_diagnostics(metadata: dict[str, Any]) -> dict[str, Any]:
             timed_http_probe(session, "http-github", "GitHub 代理路径", "https://github.com", 3500, 8000, "GitHub 慢通常是代理节点或规则链路问题。", proxy=MIHOMO_HTTP_PROXY),
             return_exceptions=False,
         ))
+
+    if MAC_STUDIO_SSH_HOST:
+        try:
+            studio_target = f"{MAC_STUDIO_SSH_USER}@{MAC_STUDIO_SSH_HOST}" if MAC_STUDIO_SSH_USER else MAC_STUDIO_SSH_HOST
+            client_text = await run_text_command([
+                "ssh", "-F", "none", "-i", "/root/.ssh/id_ed25519", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+                "-o", "StrictHostKeyChecking=accept-new", studio_target,
+                "curl --noproxy '*' -sS -o /dev/null -w 'domestic:%{http_code}:%{time_total}\\n' --max-time 8 https://www.baidu.com; "
+                "curl --noproxy '*' -sS -o /dev/null -w 'proxy:%{http_code}:%{time_total}\\n' --max-time 10 https://www.google.com/generate_204",
+            ], timeout=15)
+            values = {line.split(":", 1)[0]: line.split(":", 1)[1] for line in client_text.splitlines() if ":" in line}
+            domestic = values.get("domestic", "")
+            proxy = values.get("proxy", "")
+            status = "ok" if domestic.startswith(("200:", "204:")) and proxy.startswith(("200:", "204:")) else "bad"
+            checks.append(check("studio-transparent-path", "Studio 真实客户端路径", status, f"domestic={domestic or '?'}; proxy={proxy or '?'}", "普通有线客户端失败时检查 DHCP、DNS 与透明代理，不以 Pi 显式代理探测代替。"))
+        except Exception as exc:
+            checks.append(check("studio-transparent-path", "Studio 真实客户端路径", "unknown", f"{type(exc).__name__}: Studio 可能休眠或 SSH 不可用。", "这不是网络失败证据；唤醒 Studio 后重测。"))
 
     try:
         mihomo = await mihomo_snapshot()
@@ -1261,6 +1289,21 @@ def save_routing_store(data: dict[str, Any]) -> None:
     })
 
 
+def audit_routing(action: str, status: str, item: dict[str, Any] | None = None, detail: str = "") -> None:
+    ROUTING_AUDIT_LOG.parent.mkdir(parents=True, exist_ok=True)
+    record = {
+        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "action": action,
+        "status": status,
+        "policy": (item or {}).get("policy"),
+        "kind": (item or {}).get("kind"),
+        "value": (item or {}).get("value"),
+        "detail": detail[:240],
+    }
+    with ROUTING_AUDIT_LOG.open("a", encoding="utf-8") as log:
+        log.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
 def active_entries(data: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     now = time.time()
     data = data or routing_store()
@@ -1335,6 +1378,18 @@ async def apply_routing() -> tuple[bool, str]:
         return False, f"{type(exc).__name__}: {exc}"
 
 
+async def apply_routing_change(before: dict[str, Any], after: dict[str, Any], action: str, item: dict[str, Any]) -> tuple[bool, str]:
+    save_routing_store(after)
+    ok, detail = await apply_routing()
+    if ok:
+        audit_routing(action, "applied", item, detail)
+        return True, detail
+    save_routing_store(before)
+    rollback_ok, rollback_detail = await apply_routing()
+    audit_routing(action, "rolled-back" if rollback_ok else "rollback-failed", item, f"apply={detail}; rollback={rollback_detail}")
+    return False, f"apply failed and {'rollback succeeded' if rollback_ok else 'rollback failed'}: {detail}"
+
+
 async def api_state(request: web.Request) -> web.Response:
     return web.json_response(STATE)
 
@@ -1365,10 +1420,16 @@ async def api_health(request: web.Request) -> web.Response:
     })
 
 
+async def healthz(request: web.Request) -> web.Response:
+    """Process liveness only; /api/health remains the dependency health view."""
+    return web.json_response({"ok": True})
+
+
 async def api_routing_rules(request: web.Request) -> web.Response:
     data = routing_store()
     return web.json_response({
         "ok": True,
+        "write_enabled": ROUTING_WRITE_ENABLED,
         "policies": [{"id": key, "label": meta["label"]} for key, meta in ROUTING_POLICIES.items()],
         "durations": list(ROUTING_DURATIONS.keys()),
         "entries": active_entries(data),
@@ -1378,6 +1439,8 @@ async def api_routing_rules(request: web.Request) -> web.Response:
 
 
 async def api_routing_add(request: web.Request) -> web.Response:
+    if not ROUTING_WRITE_ENABLED:
+        return web.json_response({"ok": False, "error": "HomeNet Ops is read-only; use the reviewed CLI/Git workflow."}, status=403)
     try:
         payload = await request.json()
         target = normalize_target(str(payload.get("target") or ""))
@@ -1408,23 +1471,28 @@ async def api_routing_add(request: web.Request) -> web.Response:
         candidate = {**item, "id": f"permanent-pending:{policy}:{target['value']}", "status": "pending"}
         candidates = [row for row in candidate_entries(data) if row.get("id") != candidate["id"]]
         save_routing_store({**data, "permanent_candidates": [*candidates, candidate]})
+        audit_routing("candidate-add", "saved", candidate)
         return web.json_response({"ok": True, "entries": active_entries(), "permanent_candidates": candidate_entries(), "detail": "permanent candidate created"})
 
     entries = [row for row in active_entries(data) if row.get("id") != item["id"]]
-    save_routing_store({**data, "entries": [*entries, item]})
-    ok, detail = await apply_routing()
+    ok, detail = await apply_routing_change(data, {**data, "entries": [*entries, item]}, "rule-add", item)
     return web.json_response({"ok": ok, "detail": detail, "entries": active_entries(), "permanent_candidates": candidate_entries()}, status=200 if ok else 502)
 
 
 async def api_routing_delete(request: web.Request) -> web.Response:
+    if not ROUTING_WRITE_ENABLED:
+        return web.json_response({"ok": False, "error": "HomeNet Ops is read-only; use the reviewed CLI/Git workflow."}, status=403)
     rule_id = request.match_info["rule_id"]
     data = routing_store()
-    save_routing_store({**data, "entries": [row for row in active_entries(data) if row.get("id") != rule_id]})
-    ok, detail = await apply_routing()
+    source = next((row for row in active_entries(data) if row.get("id") == rule_id), {"value": rule_id})
+    after = {**data, "entries": [row for row in active_entries(data) if row.get("id") != rule_id]}
+    ok, detail = await apply_routing_change(data, after, "rule-delete", source)
     return web.json_response({"ok": ok, "detail": detail, "entries": active_entries(), "permanent_candidates": candidate_entries()}, status=200 if ok else 502)
 
 
 async def api_routing_promote(request: web.Request) -> web.Response:
+    if not ROUTING_WRITE_ENABLED:
+        return web.json_response({"ok": False, "error": "HomeNet Ops is read-only; use the reviewed CLI/Git workflow."}, status=403)
     rule_id = request.match_info["rule_id"]
     data = routing_store()
     source = next((row for row in active_entries(data) if row.get("id") == rule_id), None)
@@ -1433,13 +1501,18 @@ async def api_routing_promote(request: web.Request) -> web.Response:
     candidate = {**source, "id": f"permanent-pending:{source.get('policy')}:{source.get('value')}", "status": "pending"}
     candidates = [row for row in candidate_entries(data) if row.get("id") != candidate["id"]]
     save_routing_store({**data, "permanent_candidates": [*candidates, candidate]})
+    audit_routing("candidate-promote", "saved", candidate)
     return web.json_response({"ok": True, "entries": active_entries(), "permanent_candidates": candidate_entries()})
 
 
 async def api_permanent_delete(request: web.Request) -> web.Response:
+    if not ROUTING_WRITE_ENABLED:
+        return web.json_response({"ok": False, "error": "HomeNet Ops is read-only; use the reviewed CLI/Git workflow."}, status=403)
     candidate_id = request.match_info["candidate_id"]
     data = routing_store()
+    source = next((row for row in candidate_entries(data) if row.get("id") == candidate_id), {"value": candidate_id})
     save_routing_store({**data, "permanent_candidates": [row for row in candidate_entries(data) if row.get("id") != candidate_id]})
+    audit_routing("candidate-delete", "saved", source)
     return web.json_response({"ok": True, "entries": active_entries(), "permanent_candidates": candidate_entries()})
 
 
@@ -1481,6 +1554,7 @@ app.on_startup.append(on_startup)
 app.on_cleanup.append(on_cleanup)
 app.router.add_get("/api/state", api_state)
 app.router.add_get("/api/health", api_health)
+app.router.add_get("/healthz", healthz)
 app.router.add_get("/events", events)
 app.router.add_get("/api/routing-rules", api_routing_rules)
 app.router.add_post("/api/routing-rules", api_routing_add)

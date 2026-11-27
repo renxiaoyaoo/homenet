@@ -1,0 +1,48 @@
+# 家庭网络恢复运行手册
+
+## 恢复优先级
+
+先恢复管理路径，再恢复基础网络，最后恢复代理和公网入口：
+
+1. Studio 有线或 Ops Wi-Fi 到主路由与 Pi。
+2. 主路由 LAN、DHCP、各分区和 DNS 回退。
+3. Pi 的 AdGuard、Mihomo 与透明代理策略。
+4. 主 Wi-Fi、IoT、访客网、Ops 与卧室回程。
+5. 普通客户端真实访问和外部入口。
+
+不要在证据采集前重置路由器、重拨 WAN、批量重启容器或同时修改多个层面。
+
+## 事故开始时
+
+```sh
+./homenet snapshot --instance instances/renxiaoyao
+git status --short --branch
+git -C sub status --short --branch
+```
+
+快照写入被 Git 忽略的 `runtime/snapshots/`，权限为 0700/0600，并附 SHA-256 清单。它不采集环境变量、Wi-Fi 配置或 secret 值。
+
+## 判定规则
+
+- `FAIL`：探测确实执行且目标失败。
+- `UNKNOWN`：当前执行者缺权限或缺能力，不能据此认定目标故障。
+- 容器 running 只证明进程存在；业务健康以接口或真实链路探测为准。
+- Pi 经显式代理的探测只代表 Pi 代理路径；至少再用一个普通 LAN 客户端验证透明路径。
+- 本机 HTTPS 只代表 origin；公网入口必须由外部探测证明。
+
+## 安全回滚
+
+- 主路由：优先恢复已保存的 UCI/系统备份；不要先恢复无线密钥以外的未知混合状态。
+- Mihomo：恢复最后验证配置，运行语法检查后再 reload；失败时由 watchdog 退回直连 DNS/关闭策略。
+- WAN：代理 watchdog 不再重拨。只有明确启用独立 `wan-watchdog.sh` 时才允许自动重拨。
+- Worker：使用 Cloudflare 版本回滚；凭据从本机 0600 文件或 chezmoi/age 密文重新注入，不能依赖 Cloudflare 回读。
+
+## 恢复完成标准
+
+- HomeNet 静态检查无失败；live doctor 无 `FAIL`，所有 `UNKNOWN` 有解释。
+- LAN/IoT/Guest/Ops 的预期接口与 SSID 状态一致。
+- 至少一个有线客户端和一个房间客户端通过 DHCP、国内 HTTPS 与代理目标验证。
+- 光猫、主路由、Pi 和卧室 AP 管理入口可达。
+- Cloudflare Tunnel 从外部到 origin 的真实路径通过。
+- Git 差异已审查，稳定状态已提交推送。
+- 只有完成计划内重启/断电演练后，才可写“重启后已验证”。

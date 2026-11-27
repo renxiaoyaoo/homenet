@@ -101,6 +101,7 @@ type RoutingCandidate = {
 
 type RoutingState = {
   ok?: boolean;
+  write_enabled?: boolean;
   policies?: Array<{ id: string; label: string }>;
   entries?: RoutingRule[];
   permanent_candidates?: RoutingCandidate[];
@@ -751,8 +752,8 @@ function RoutingView() {
 
   return (
     <section className="pageStack">
-      <PageHeader title="分流" text="某个网站临时走某个出口。临时规则写 runtime；永久规则先进入待提交队列，再走 git。" />
-      <Panel title="添加规则" icon={<Globe2 size={18} />}>
+      <PageHeader title="分流" text={rules.write_enabled ? "可添加临时规则或永久候选；每次写入都有审计记录，reload 失败会自动回滚。" : "当前为只读模式；请通过受审查的 CLI/Git 流程变更。"} />
+      {rules.write_enabled && <Panel title="添加规则" icon={<Globe2 size={18} />}>
         <div className="routingForm">
           <label><span>网站</span><input value={target} onChange={(event) => setTarget(event.target.value)} placeholder="example.com 或完整网址" /></label>
           <label><span>出口</span><select value={policy} onChange={(event) => setPolicy(event.target.value)}>
@@ -770,11 +771,12 @@ function RoutingView() {
           </div>
         </div>
         {message && <p className="note">{message}</p>}
-      </Panel>
+      </Panel>}
+      {!rules.write_enabled && <p className="note">只读模式已启用：网页不会修改网络配置。</p>}
 
       <div className="twoCols">
-        <RuleList title="临时生效" entries={rules.entries || []} onDelete={(id) => remove(id)} onPromote={promote} />
-        <CandidateList entries={rules.permanent_candidates || []} onDelete={(id) => remove(id, true)} />
+        <RuleList title="临时生效" entries={rules.entries || []} writeEnabled={!!rules.write_enabled} onDelete={(id) => remove(id)} onPromote={promote} />
+        <CandidateList entries={rules.permanent_candidates || []} writeEnabled={!!rules.write_enabled} onDelete={(id) => remove(id, true)} />
       </div>
     </section>
   );
@@ -865,14 +867,14 @@ function DeviceRow({ device }: { device: Device }) {
   );
 }
 
-function RuleList({ title, entries, onDelete, onPromote }: { title: string; entries: RoutingRule[]; onDelete: (id?: string) => void; onPromote: (id?: string) => void }) {
+function RuleList({ title, entries, writeEnabled, onDelete, onPromote }: { title: string; entries: RoutingRule[]; writeEnabled: boolean; onDelete: (id?: string) => void; onPromote: (id?: string) => void }) {
   return (
     <Panel title={title} icon={<Layers3 size={18} />}>
       <div className="ruleList">
         {entries.map((item) => (
           <article key={item.id || item.value}>
             <span><b>{item.value}</b><p>{item.policy} · {item.rule}</p><em>{age(item.expires_at)}</em></span>
-            <div><button onClick={() => onPromote(item.id)}><Save size={15} /></button><button onClick={() => onDelete(item.id)}><Trash2 size={15} /></button></div>
+            {writeEnabled && <div><button onClick={() => onPromote(item.id)}><Save size={15} /></button><button onClick={() => onDelete(item.id)}><Trash2 size={15} /></button></div>}
           </article>
         ))}
         {!entries.length && <EmptyLine text="暂无临时规则。" />}
@@ -881,14 +883,14 @@ function RuleList({ title, entries, onDelete, onPromote }: { title: string; entr
   );
 }
 
-function CandidateList({ entries, onDelete }: { entries: RoutingCandidate[]; onDelete: (id?: string) => void }) {
+function CandidateList({ entries, writeEnabled, onDelete }: { entries: RoutingCandidate[]; writeEnabled: boolean; onDelete: (id?: string) => void }) {
   return (
     <Panel title="永久待提交" icon={<Save size={18} />}>
       <div className="ruleList">
         {entries.map((item) => (
           <article key={item.id || item.value}>
             <span><b>{item.value}</b><p>{item.policy} · {item.rule}</p><em>{item.status || "pending"}</em></span>
-            <div><button onClick={() => onDelete(item.id)}><Trash2 size={15} /></button></div>
+            {writeEnabled && <div><button onClick={() => onDelete(item.id)}><Trash2 size={15} /></button></div>}
           </article>
         ))}
         {!entries.length && <EmptyLine text="暂无永久待提交。" />}

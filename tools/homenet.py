@@ -200,12 +200,14 @@ def live_checks(state: dict[str, Any]) -> list[dict[str, Any]]:
             except (OSError, ValueError, sqlite3.Error) as exc:
                 ok, detail = False, type(exc).__name__
             label = str(service.get("id"))
-            rows.append({"service": f"{label}:{kind}" if len(checks) > 1 else label, "ok": ok, "detail": detail})
+            status = "ok" if ok else ("unknown" if detail in {"PermissionError", "FileNotFoundError"} else "fail")
+            rows.append({"service": f"{label}:{kind}" if len(checks) > 1 else label, "status": status, "ok": status == "ok", "detail": detail})
     ops = next((s for s in state.get("services", []) if s.get("id") == "homenet-ops"), None)
     if ops:
         url = str(ops.get("local_url") or "").rstrip("/") + "/api/health"
         ok, detail = http_probe(url, timeout=8)
-        rows.append({"service": "homenet-ops-health", "ok": ok, "detail": detail})
+        status = "ok" if ok else ("unknown" if detail in {"PermissionError", "FileNotFoundError"} else "fail")
+        rows.append({"service": "homenet-ops-health", "status": status, "ok": status == "ok", "detail": detail})
     return rows
 
 
@@ -214,7 +216,7 @@ def command_check(args: argparse.Namespace) -> int:
     reporter, state = load_state(path)
     if args.live and not reporter.failed:
         for row in live_checks(state):
-            method = reporter.ok if row["ok"] else reporter.fail
+            method = reporter.ok if row["status"] == "ok" else (reporter.warn if row["status"] == "unknown" else reporter.fail)
             method("live", f"{row['service']} {row['detail']}")
     if args.format == "json":
         emit({
@@ -232,7 +234,8 @@ def command_check(args: argparse.Namespace) -> int:
 def status_payload(state: dict[str, Any], path: Path, include_live: bool) -> dict[str, Any]:
     data = metadata(state, path)
     checks = live_checks(state) if include_live else []
-    failed = [row for row in checks if not row["ok"]]
+    failed = [row for row in checks if row["status"] == "fail"]
+    unknown = [row for row in checks if row["status"] == "unknown"]
     return {
         "schema": "homenet.status.v1",
         "ok": not failed if include_live else None,
@@ -246,6 +249,7 @@ def status_payload(state: dict[str, Any], path: Path, include_live: bool) -> dic
             "remote_entries": len(data["remote_ingress"]),
             "live_checks": len(checks),
             "live_failures": len(failed),
+            "live_unknown": len(unknown),
         },
         "runtime_targets": data["runtime_targets"],
         "services": data["service_directory"],
@@ -262,13 +266,13 @@ def print_status(data: dict[str, Any], doctor: bool = False) -> None:
         print(f"- health: {'OK' if data['ok'] else 'PROBLEM'}")
     print(f"- networks: {summary['networks']}; Wi-Fi: {summary['wifi']}; devices: {summary['devices']}; services: {summary['services']}")
     if data["live"]:
-        print(f"- live checks: {summary['live_checks']}; failures: {summary['live_failures']}")
+        print(f"- live checks: {summary['live_checks']}; failures: {summary['live_failures']}; unknown: {summary['live_unknown']}")
         print()
         print("## Live")
         for row in data["live"]:
-            if not doctor or not row["ok"]:
-                print(f"- {'OK' if row['ok'] else 'FAIL'} {row['service']}: {row['detail']}")
-        if doctor and not summary["live_failures"]:
+            if not doctor or row["status"] != "ok":
+                print(f"- {row['status'].upper()} {row['service']}: {row['detail']}")
+        if doctor and not summary["live_failures"] and not summary["live_unknown"]:
             print("- No live problem found.")
 
 
@@ -281,6 +285,66 @@ def command_status(args: argparse.Namespace) -> int:
     data = status_payload(state, path, bool(args.live))
     emit(data) if args.format == "json" else print_status(data, bool(getattr(args, "doctor", False)))
     return 0 if data["ok"] is not False else 2
+
+
+def snapshot_command(command: list[str], timeout: int = 15) -> dict[str, Any]:
+    """Capture bounded operational evidence without environment variables or config secrets."""
+    try:
+        result = subprocess.run(command, cwd=ROOT, text=True, capture_output=True, timeout=timeout, check=False)
+        return {
+            "command": command,
+            "returncode": result.returncode,
+            "stdout": result.stdout[-20000:],
+            "stderr": result.stderr[-4000:],
+        }
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"command": command, "returncode": None, "stdout": "", "stderr": type(exc).__name__}
+
+
+def command_snapshot(args: argparse.Namespace) -> int:
+    path = instance_path(args.instance)
+    stamp = time.strftime("%Y%m%dT%H%M%S%z")
+    output = Path(args.output_dir).expanduser().resolve() / stamp
+    output.mkdir(parents=True, exist_ok=False, mode=0o700)
+    router = str((yaml_safe_load(path / "site.yaml").get("runtime") or {}).get("router", {}).get("host") or "")
+    commands = [
+        ["git", "status", "--short", "--branch"],
+        ["git", "rev-parse", "HEAD"],
+        ["git", "-C", "sub", "status", "--short", "--branch"],
+        ["git", "-C", "sub", "rev-parse", "HEAD"],
+        ["docker", "ps", "--format", "{{json .}}"],
+        ["systemctl", "is-active", "mihomo-gateway.service", "mihomo-tproxy-route.service", "mihomo-config-update.timer", "adguard-domestic-upstreams.timer", "presence-receiver.service"],
+        ["ip", "-json", "route", "show"],
+        [sys.executable, str(ROOT / "tools" / "homenet.py"), "doctor", "--instance", str(path), "--format", "json"],
+    ]
+    if router:
+        commands.append(["ssh", "-F", "none", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", f"root@{router}", "ubus call network.interface.wan status; ip route show table 100; iptables -t mangle -S MIHOMO_POLICY"])
+    report = {
+        "schema": "homenet.incident-snapshot.v1",
+        "created_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "instance": str(path),
+        "contains_secrets": False,
+        "captures": [snapshot_command(command) for command in commands],
+    }
+    report_path = output / "snapshot.json"
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    report_path.chmod(0o600)
+    digest = hashlib.sha256(report_path.read_bytes()).hexdigest()
+    manifest = {"schema": "homenet.snapshot-manifest.v1", "files": {"snapshot.json": digest}}
+    manifest_path = output / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    manifest_path.chmod(0o600)
+    emit({"ok": True, "output": str(output), "sha256": digest}, args.format)
+    return 0
+
+
+def yaml_safe_load(path: Path) -> dict[str, Any]:
+    try:
+        import yaml
+        value = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def template_dir(profile: str) -> Path:
@@ -689,6 +753,12 @@ def build_parser() -> argparse.ArgumentParser:
     meta = sub.add_parser("metadata", help="emit Console metadata (internal)")
     add_instance(meta)
     meta.set_defaults(func=command_metadata)
+
+    snapshot = sub.add_parser("snapshot", help="capture a private, secret-free incident snapshot")
+    add_instance(snapshot)
+    snapshot.add_argument("--output-dir", default=str(ROOT / "runtime" / "snapshots"))
+    snapshot.add_argument("--format", choices=("json", "markdown"), default="json")
+    snapshot.set_defaults(func=command_snapshot)
 
     routing = sub.add_parser("routing", help="inspect or persist Ops routing rules")
     routing_sub = routing.add_subparsers(dest="routing_command", required=True)

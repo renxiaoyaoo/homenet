@@ -57,7 +57,10 @@ Health Checks 会在打开 HomeNet 主页面时刷新一次，只读不改配置
 - 用国内解析结果测试是否命中 OpenWrt `MIHOMO_CN4`
 - SSH 到 OpenWrt 检查 maintenance SSID、DHCP、public DNS、Pi SSH/HomeNet allow rule、WAN allow rule、router management isolation、TProxy bypass
 
-HomeNet 只做只读检查，不自动生成系统配置快照。
+HomeNet 默认只读检查。分流写入只有在部署环境显式设置
+`HOMENET_ROUTING_WRITE_ENABLED=1` 时才开放；页面和服务端使用同一开关。
+写入前可用 `homenet snapshot` 留存无密钥的事故现场。每次写操作追加到
+`runtime/routing/audit.jsonl`；Mihomo reload 失败时会恢复变更前规则并再次 reload。
 
 ## 使用
 

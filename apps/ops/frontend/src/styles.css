@@ -236,6 +236,66 @@ p {
   line-height: 1.45;
 }
 
+.answerCard small {
+  display: block;
+  margin-top: 12px;
+  color: #7a7a72;
+  font-size: 12px;
+}
+
+.pathGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.pathCard {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+  border: 1px solid rgba(32, 32, 29, 0.08);
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 12px;
+}
+
+.pathCard.warn {
+  border-color: rgba(167, 106, 32, 0.24);
+  background: #fffaf0;
+}
+
+.pathCard.bad {
+  border-color: rgba(180, 73, 62, 0.26);
+  background: #fff6f4;
+}
+
+.pathCard > div {
+  display: grid;
+  grid-template-columns: 19px minmax(0, 1fr) auto;
+  gap: 7px;
+  align-items: center;
+}
+
+.pathCard b {
+  color: #20201d;
+  font-size: 14px;
+}
+
+.pathCard strong {
+  color: #686862;
+  font-size: 11px;
+}
+
+.pathCard p {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #686862;
+  font-size: 12px;
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
 .actionGrid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(320px, 0.85fr);
@@ -305,6 +365,45 @@ p {
 
 .evidenceList li {
   overflow-wrap: anywhere;
+}
+
+.problemList {
+  display: grid;
+  gap: 8px;
+}
+
+.problemList > div {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 9px;
+  align-items: start;
+  border-bottom: 1px solid rgba(32, 32, 29, 0.07);
+  padding-bottom: 8px;
+}
+
+.problemList > div:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.problemList b {
+  color: #20201d;
+  font-size: 14px;
+}
+
+.problemList p {
+  margin-top: 3px;
+  color: #686862;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.quietOk {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: #3e7652 !important;
+  font-size: 14px !important;
 }
 
 .rescueLine {
@@ -570,6 +669,93 @@ p {
   overflow-wrap: anywhere;
   color: #383833;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+}
+
+.commandBox {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  border: 1px solid rgba(32, 32, 29, 0.08);
+  border-radius: 8px;
+  background: #f3f3ee;
+  padding: 8px 8px 8px 11px;
+}
+
+.commandBox code {
+  overflow-wrap: anywhere;
+  color: #383833;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+}
+
+.commandBox button {
+  min-height: 32px;
+  border: 1px solid rgba(32, 32, 29, 0.1);
+  border-radius: 7px;
+  background: #ffffff;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 760;
+}
+
+.recoverySteps {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: recovery;
+}
+
+.recoverySteps li {
+  display: grid;
+  grid-template-columns: 22px 82px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  color: #686862;
+  font-size: 12px;
+  line-height: 1.4;
+  counter-increment: recovery;
+}
+
+.recoverySteps li::before {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #e8e8e1;
+  color: #4f4f49;
+  content: counter(recovery);
+  font-size: 11px;
+  font-weight: 780;
+}
+
+.recoverySteps b {
+  color: #20201d;
+  font-size: 12px;
+}
+
+.postmortemGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.postmortemGrid article {
+  border-left: 2px solid #d5d5cc;
+  padding-left: 10px;
+}
+
+.postmortemGrid b {
+  color: #20201d;
+  font-size: 13px;
+}
+
+.postmortemGrid p {
+  margin-top: 5px;
   font-size: 12px;
 }
 
@@ -883,12 +1069,17 @@ p {
 @media (max-width: 900px) {
   .homeGrid,
   .actionGrid,
+  .postmortemGrid,
   .topologyGrid,
   .recoveryGrid,
   .summaryStrip,
   .twoCols,
   .routingForm {
     grid-template-columns: 1fr;
+  }
+
+  .pathGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -903,7 +1094,16 @@ p {
   }
 
   .tabs {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(5, minmax(58px, 1fr));
+    gap: 3px;
+  }
+
+  .tabs button {
+    flex-direction: column;
+    gap: 2px;
+    min-height: 48px;
+    padding: 4px 2px;
+    font-size: 11px;
   }
 
   .answerCard {
@@ -911,6 +1111,10 @@ p {
   }
 
   .quickLinks {
+    grid-template-columns: 1fr;
+  }
+
+  .pathGrid {
     grid-template-columns: 1fr;
   }
 

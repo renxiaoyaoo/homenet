@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowUpRight,
   CheckCircle2,
+  Clipboard,
   Compass,
   Globe2,
   Home,
@@ -21,7 +22,7 @@ import {
 import "./styles.css";
 
 type Status = "ok" | "warn" | "bad" | "down" | "tracked" | "unknown" | string;
-type View = "home" | "topology" | "devices" | "routing" | "services";
+type View = "home" | "diagnose" | "devices" | "routing" | "services";
 
 type ConsoleLayer = {
   id?: string;
@@ -162,8 +163,8 @@ const emptyState: State = {
 };
 
 const tabs: Array<{ id: View; label: string; icon: React.ReactNode }> = [
-  { id: "home", label: "首页", icon: <Compass size={16} /> },
-  { id: "topology", label: "拓扑", icon: <RadioTower size={16} /> },
+  { id: "home", label: "状态", icon: <Compass size={16} /> },
+  { id: "diagnose", label: "排障", icon: <RadioTower size={16} /> },
   { id: "devices", label: "设备", icon: <Laptop size={16} /> },
   { id: "routing", label: "分流", icon: <Globe2 size={16} /> },
   { id: "services", label: "服务", icon: <Layers3 size={16} /> }
@@ -257,6 +258,20 @@ function statusIsProblem(status?: Status) {
   return ["bad", "warn", "down", "offline"].includes(cls(status));
 }
 
+function uniqueChecks(state: State) {
+  const found = new Map<string, ConsoleLayer>();
+  allChecks(state).forEach((item) => {
+    const key = item.id || item.title;
+    if (key && !found.has(key)) found.set(key, item);
+  });
+  return Array.from(found.values());
+}
+
+function sampledAt(ts?: number) {
+  if (!ts) return "等待首次采样";
+  return `更新于 ${new Date(ts * 1000).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`;
+}
+
 type HomeIncident = {
   status: Status;
   title: string;
@@ -294,17 +309,6 @@ function buildHomeIncident(state: State): HomeIncident {
     };
   }
 
-  if (statusIsProblem(room?.status)) {
-    return {
-      status: "warn",
-      title: "卧室覆盖不稳",
-      summary: "主网络可能正常，但卧室 WRT 与主路由之间的无线回程偏弱，卧室设备会慢或断续。",
-      action: "卧室出问题时先确认设备是否连到 WRT Room；长期解法是调整位置或换更稳定回程。",
-      entry: room?.entry || state.console?.room_side_entry,
-      evidence: evidence(room, wan, domestic)
-    };
-  }
-
   if (statusIsProblem(google?.status) || statusIsProblem(github?.status) || statusIsProblem(mihomo?.status)) {
     return {
       status: "warn",
@@ -324,6 +328,17 @@ function buildHomeIncident(state: State): HomeIncident {
       action: "先看 Pi 服务和 Docker 状态，再看具体应用。",
       entry: pi?.entry || dns?.entry,
       evidence: evidence(pi, dns, wan)
+    };
+  }
+
+  if (statusIsProblem(room?.status)) {
+    return {
+      status: "warn",
+      title: "全网可用，卧室回程偏弱",
+      summary: "国内直连和自动代理当前正常；卧室 WRT 与主路由之间信号偏弱，卧室设备可能偶发慢或断续。",
+      action: "只有卧室设备出问题时，先重连 Wi-Fi 并确认连到 WRT Room；不要改全网代理。",
+      entry: room?.entry || state.console?.room_side_entry,
+      evidence: evidence(domestic, google, room)
     };
   }
 
@@ -439,9 +454,19 @@ function useHomeState() {
 
 function App() {
   const { state, connected } = useHomeState();
-  const [view, setView] = useState<View>("home");
+  const requestedView = new URLSearchParams(window.location.search).get("view");
+  const initialView = tabs.some((tab) => tab.id === requestedView) ? requestedView as View : "home";
+  const [view, setView] = useState<View>(initialView);
   const [query, setQuery] = useState("");
   const siteName = state.instance?.site?.display_name || state.instance?.site?.name || "HomeNet";
+
+  const selectView = (next: View) => {
+    setView(next);
+    const url = new URL(window.location.href);
+    if (next === "home") url.searchParams.delete("view");
+    else url.searchParams.set("view", next);
+    window.history.replaceState({}, "", url);
+  };
 
   return (
     <main className="shell">
@@ -458,14 +483,14 @@ function App() {
 
       <nav className="tabs" aria-label="HomeNet views">
         {tabs.map((tab) => (
-          <button className={view === tab.id ? "active" : ""} key={tab.id} onClick={() => setView(tab.id)}>
+          <button className={view === tab.id ? "active" : ""} key={tab.id} onClick={() => selectView(tab.id)}>
             {tab.icon}{tab.label}
           </button>
         ))}
       </nav>
 
       {view === "home" && <HomeView state={state} />}
-      {view === "topology" && <TopologyView state={state} />}
+      {view === "diagnose" && <DiagnoseView state={state} />}
       {view === "devices" && <DevicesView state={state} query={query} setQuery={setQuery} />}
       {view === "routing" && <RoutingView />}
       {view === "services" && <ServicesView state={state} query={query} setQuery={setQuery} />}
@@ -475,6 +500,16 @@ function App() {
 
 function HomeView({ state }: { state: State }) {
   const incident = buildHomeIncident(state);
+  const pathChecks = [
+    { id: "http-domestic", label: "国内直连", fallback: "检查 WAN 与 DNS" },
+    { id: "http-google", label: "自动代理", fallback: "检查 Mihomo 出口" },
+    { id: "studio-transparent-path", label: "真实客户端", fallback: "等待 Studio 探针" },
+    { id: "wifi-room-backhaul", label: "卧室 Wi-Fi", fallback: "检查无线回程" }
+  ].map((item) => ({ ...item, check: checkById(state, item.id) }));
+  const problems = uniqueChecks(state)
+    .filter((item) => item.id !== "network-verdict" && statusIsProblem(item.status))
+    .sort((a, b) => statusRank(b.status) - statusRank(a.status))
+    .slice(0, 4);
   const entries = state.console?.entries || [];
   const entryMap = new Map(entries.map((entry) => [entry.id || entry.name || entry.label, entry]));
   const quickEntries = ["openwrt-luci", "mihomo", "homenet-ops", "home-assistant"]
@@ -490,11 +525,21 @@ function HomeView({ state }: { state: State }) {
           <span>{label(incident.status)}</span>
           <h2>{incident.title}</h2>
           <p>{incident.summary}</p>
+          <small>{sampledAt(state.network_diagnostics?.updated_at || state.updated_at)}</small>
         </div>
       </div>
 
+      <div className="pathGrid" aria-label="关键网络路径">
+        {pathChecks.map(({ id, label: pathLabel, fallback, check }) => (
+          <article className={`pathCard ${cls(check?.status)}`} key={id}>
+            <div>{icon(check?.status)}<b>{pathLabel}</b><strong>{label(check?.status)}</strong></div>
+            <p>{check?.detail || fallback}</p>
+          </article>
+        ))}
+      </div>
+
       <div className="actionGrid">
-        <Panel title="下一步" icon={<Wrench size={18} />}>
+        <Panel title={problems.length ? "当前需要处理" : "当前无需处理"} icon={<Wrench size={18} />}>
           <div className="nextAction">
             <b>{incident.action}</b>
             {incident.entry && <a href={incident.entry} target="_blank" rel="noreferrer">打开处理入口<ArrowUpRight size={14} /></a>}
@@ -509,11 +554,16 @@ function HomeView({ state }: { state: State }) {
       </div>
 
       <div className="actionGrid">
-        <Panel title="关键证据" icon={<Search size={18} />}>
-          <ul className="evidenceList">
-            {incident.evidence.map((item) => <li key={item}>{item}</li>)}
-            {!incident.evidence.length && <li>等待采样。</li>}
-          </ul>
+        <Panel title="异常与风险" icon={<Search size={18} />}>
+          <div className="problemList">
+            {problems.map((item) => (
+              <div className={cls(item.status)} key={item.id || item.title}>
+                {icon(item.status)}
+                <span><b>{item.title || item.id}</b><p>{item.detail || item.next_action || "等待证据。"}</p></span>
+              </div>
+            ))}
+            {!problems.length && <p className="quietOk"><CheckCircle2 size={16} /> 没有发现会影响日常上网的异常。</p>}
+          </div>
         </Panel>
 
         <Panel title="检修通道" icon={<Wifi size={18} />}>
@@ -527,23 +577,31 @@ function HomeView({ state }: { state: State }) {
         </Panel>
       </div>
 
-      <Panel title="详细排查" icon={<Layers3 size={18} />}>
+      <Panel title="手机连上 Wi-Fi 但打不开网页？" icon={<Layers3 size={18} />}>
         <div className="detailHint">
           <div>
-            <b>首页只给结论。</b>
-            <p>需要看二层、设备 MAC、服务端口、分流规则时，再进上面的拓扑 / 设备 / 分流 / 服务。</p>
+            <b>先看上面的“真实客户端”和“自动代理”。</b>
+            <p>两项都正常时，问题更可能在手机的私有地址、旧 DHCP/DNS 或当前接入点；先关开一次 Wi-Fi。任一项异常，再进“排障”，不要重置路由器。</p>
           </div>
-          <span>详细数据不放首页</span>
+          <span>先定位，再动作</span>
         </div>
       </Panel>
     </section>
   );
 }
 
-function TopologyView({ state }: { state: State }) {
+function DiagnoseView({ state }: { state: State }) {
+  const [copied, setCopied] = useState(false);
   const layers = state.console?.layers || [];
   const byId = new Map(layers.map((layer) => [layer.id, layer]));
-  const domains = layerOrder.map((id) => byId.get(id) || { id, title: layerLabels[id], status: "unknown" });
+  const domains = layerOrder.map((id) => {
+    const base = byId.get(id) || { id, title: layerLabels[id], status: "unknown" };
+    const liveCheck = id === "room-ap" ? checkById(state, "wifi-room-backhaul") : undefined;
+    if (liveCheck && statusRank(liveCheck.status) > statusRank(base.status)) {
+      return { ...base, status: liveCheck.status, detail: liveCheck.detail, next_action: liveCheck.next_action || base.next_action };
+    }
+    return base;
+  });
   const foundationChecks = state.console?.foundation_checks?.length
     ? state.console.foundation_checks
     : state.foundation_checks?.checks?.length
@@ -551,10 +609,28 @@ function TopologyView({ state }: { state: State }) {
       : ["gateway-wan", "main-wifi-5g", "room-ap", "server-runtime"].map((id) => byId.get(id) || { id, title: layerLabels[id], status: "unknown" });
   const networks = state.instance?.networks || {};
   const wifi = state.instance?.wifi || {};
+  const snapshotCommand = "./homenet snapshot --instance instances/renxiaoyao";
+
+  const copySnapshot = async () => {
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(snapshotCommand);
+    } else {
+      const input = document.createElement("textarea");
+      input.value = snapshotCommand;
+      input.style.position = "fixed";
+      input.style.opacity = "0";
+      document.body.appendChild(input);
+      input.select();
+      document.execCommand("copy");
+      input.remove();
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
+  };
 
   return (
     <section className="pageStack">
-      <PageHeader title="拓扑" text="只看六个故障域。低层异常时，先修低层，不被上层服务告警淹没。" />
+      <PageHeader title="排障与恢复" text="从低层往上查。先留证据，只修第一个异常层；不要同时改路由、DNS 和代理。" />
       <div className="topologyGrid">
         {domains.map((domain, index) => (
           <article className={`domainCard ${cls(domain.status)}`} key={domain.id}>
@@ -570,6 +646,33 @@ function TopologyView({ state }: { state: State }) {
           </article>
         ))}
       </div>
+
+      <div className="actionGrid">
+        <Panel title="事故模式" icon={<Clipboard size={18} />}>
+          <p className="note">改配置或重启前，先在 Pi 的 network 目录执行无密钥快照：</p>
+          <div className="commandBox"><code>{snapshotCommand}</code><button onClick={copySnapshot}>{copied ? "已复制" : "复制"}</button></div>
+          <p className="note">快照只收集脱敏配置、运行态、日志与哈希，不收集 Wi-Fi 密钥。</p>
+        </Panel>
+
+        <Panel title="最短恢复顺序" icon={<Wrench size={18} />}>
+          <ol className="recoverySteps">
+            <li><b>管理入口</b><span>Studio 有线或 Ops Wi-Fi 能进路由器和 Pi</span></li>
+            <li><b>基础网络</b><span>WAN、DHCP、主 Wi-Fi 和国内直连</span></li>
+            <li><b>DNS / 代理</b><span>AdGuard、Mihomo、真实客户端路径</span></li>
+            <li><b>房间覆盖</b><span>WRT Room 回程与真实客户端</span></li>
+            <li><b>外部入口</b><span>Cloudflare、WireGuard；最后再处理</span></li>
+          </ol>
+        </Panel>
+      </div>
+
+      <Panel title="11 月 22 日事故：只保留四条结论" icon={<AlertTriangle size={18} />}>
+        <div className="postmortemGrid">
+          <article><b>触发</b><p>Mihomo、DNS、strict-route 与 OpenWrt 出口规则在同一窗口变更，无法归因到单条规则。</p></article>
+          <article><b>扩大</b><p>重置主路由和修改 Pi 让现场继续变化，管理路径、DHCP、Wi-Fi 与代理同时漂移。</p></article>
+          <article><b>以后</b><p>一次只改一个故障域；改前快照；先测试真实客户端；失败立即回到已知配置。</p></article>
+          <article><b>边界</b><p>当前运行态已验证；未做断电重启演练。公网 IPv6 443 仍是独立遗留项。</p></article>
+        </div>
+      </Panel>
 
       <Panel title="网络和 Wi-Fi" icon={<Wifi size={18} />}>
         <div className="miniGrid">

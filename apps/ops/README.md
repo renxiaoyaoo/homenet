@@ -2,8 +2,8 @@
 
 HomeNet Ops 是当前家庭网络的轻量 operations surface。它不替代 Uptime Kuma、AdGuard、Mihomo Dashboard 或 Home Assistant，只负责把“现在是否正常、坏在哪、从哪里进去、下一步做什么”放到一个页面里。
 
-- Overview：当前结论、异常域、常用入口和下一步。
-- Topology：家庭网络主路径、外部回家路径、检修通道和断电恢复检查。
+- 状态：首页只显示当前结论、四条真实路径、异常风险、常用入口和下一步。
+- 排障：按故障层展示证据，并放置事故快照、最短恢复顺序和最近事故结论。
 - Services：按职责分组的服务目录、LAN/remote link 和端口用途。
 - Routing：临时分流和永久规则候选。
 
@@ -21,7 +21,7 @@ HomeNet Ops 是当前家庭网络的轻量 operations surface。它不替代 Upt
 
 - 后端：`aiohttp`，继续复用现有 OpenWrt / Mihomo / AdGuard 采集逻辑；轻量状态默认 60 秒刷新，较重的网络诊断默认 5 分钟刷新。
 - 前端：`React + TypeScript + Vite`，源码在 `frontend/`，构建产物在 `static/`。
-- 视觉核心：React 页面内的 Overview、Topology、Services 和 Routing。
+- 视觉核心：React 页面内的状态、排障、设备、分流和服务；资产明细不进入首页。
 - 运行方式：一个 `homenet-ops` 容器直接监听 `9999`，不再额外维护 gate。
 - 静态 metadata：通过只读挂载的 `/tools/homenet.py metadata` 生成 `homenet.metadata.v1`。部署时把私有 instance 目录挂载到 `/homenet-instance`。
 - Blueprint：Ops 从同一份 metadata 派生 `homenet.blueprint.v1` 摘要，展示 HomeNet 的 product contract、active/fallback capabilities、operational questions 和 Source of Truth。

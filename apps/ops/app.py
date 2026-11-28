@@ -585,6 +585,25 @@ def parse_dnsmasq_check(text: str) -> dict[str, Any]:
     return check("router-dhcp", "DHCP / 路由 DNS", status, detail, "如果设备拿不到 IP 或显示无网络，先看 dnsmasq。")
 
 
+def parse_dhcp_declines(text: str) -> dict[str, Any]:
+    lines = [line.strip() for line in text.splitlines() if "DHCPDECLINE" in line.upper()]
+    if not lines:
+        return check("dhcp-address-conflicts", "DHCP 地址冲突", "ok", "最近 100 条路由日志未发现 DHCPDECLINE。")
+    clients = sorted({
+        match.group(1).lower()
+        for line in lines
+        if (match := re.search(r"\b([0-9a-f]{2}(?::[0-9a-f]{2}){5})\b", line, re.I))
+    })
+    client_detail = f"，涉及 {len(clients)} 个客户端" if clients else ""
+    return check(
+        "dhcp-address-conflicts",
+        "DHCP 地址冲突",
+        "warn",
+        f"最近 100 条路由日志发现 {len(lines)} 次 DHCPDECLINE{client_detail}。",
+        "设备连上 Wi-Fi 但无法上网时，先检查卧室 relayd 邻居缓存；只清理异常缓存，不重置主路由。",
+    )
+
+
 def parse_wifi_errors(text: str) -> dict[str, Any]:
     events = [line.strip() for line in text.splitlines() if line.strip()]
     if not events:
@@ -845,6 +864,8 @@ async def probe_foundation_checks(metadata: dict[str, Any]) -> dict[str, Any]:
         "/etc/init.d/dnsmasq status 2>/dev/null || true; "
         "echo __WIFI_ERRORS__; "
         "logread 2>/dev/null | grep -E 'group key handshake failed|GROUP_KEY_HANDSHAKE_TIMEOUT|retry_setup_failed|Failed to start hostapd' | tail -n 20 || true; "
+        "echo __DHCP_DECLINES__; "
+        "logread 2>/dev/null | tail -n 100 | grep -i 'DHCPDECLINE' | tail -n 20 || true; "
         "echo __IPV6_POLICY__; "
         "ip -6 rule 2>/dev/null | grep 'fwmark.*lookup 100' || true; "
         "echo __ROOM__; "
@@ -869,7 +890,8 @@ async def probe_foundation_checks(metadata: dict[str, Any]) -> dict[str, Any]:
     radio_text = extract_block(text, "__RADIO1__", "__WIRELESS__")
     wireless_text = extract_block(text, "__WIRELESS__", "__DNSMASQ__")
     dnsmasq_text = extract_block(text, "__DNSMASQ__", "__WIFI_ERRORS__")
-    wifi_errors_text = extract_block(text, "__WIFI_ERRORS__", "__IPV6_POLICY__")
+    wifi_errors_text = extract_block(text, "__WIFI_ERRORS__", "__DHCP_DECLINES__")
+    dhcp_declines_text = extract_block(text, "__DHCP_DECLINES__", "__IPV6_POLICY__")
     ipv6_policy_text = extract_block(text, "__IPV6_POLICY__", "__ROOM__")
     room_text = extract_block(text, "__ROOM__")
 
@@ -878,6 +900,7 @@ async def probe_foundation_checks(metadata: dict[str, Any]) -> dict[str, Any]:
     checks.append(parse_radio_check(radio0_text, "radio0", "主路由 2.4G radio", "IoT、Ops 或部分设备异常时，先看 2.4G radio。"))
     checks.append(parse_radio_check(radio_text, "radio1", "主路由 5G radio", "5G 异常时，先重启无线或查看 OpenWrt wireless 日志。"))
     checks.append(parse_wifi_errors(wifi_errors_text))
+    checks.append(parse_dhcp_declines(dhcp_declines_text))
     checks.append(check(
         "ipv6-native-route",
         "IPv6 原生直连",
@@ -1141,7 +1164,7 @@ def build_console(metadata: dict[str, Any], services: list[dict[str, Any]], port
     foundation_checks = foundation_checks or {"checks": []}
     foundation_items = list(foundation_checks.get("checks") or [])
     foundation_by_id = {item.get("id"): item for item in foundation_items}
-    wifi_keys = ["radio0", "radio1", "wifi-errors", "wifi-main", "wifi-relay_5g", "wifi-iot", "wifi-guest", "wifi-ops"]
+    wifi_keys = ["radio0", "radio1", "wifi-errors", "dhcp-address-conflicts", "wifi-main", "wifi-relay_5g", "wifi-iot", "wifi-guest", "wifi-ops"]
     wifi_status = domain_status([str((foundation_by_id.get(key) or {}).get("status") or "unknown") for key in wifi_keys])
     wifi_problem = first_problem([foundation_by_id.get(key) for key in wifi_keys if foundation_by_id.get(key)] or [])
     room_probe = str((foundation_by_id.get("room-ap") or {}).get("status") or "unknown")

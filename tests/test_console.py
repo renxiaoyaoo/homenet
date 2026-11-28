@@ -42,6 +42,15 @@ class ConsoleDiagnosticsTest(unittest.TestCase):
         result = app.parse_wifi_errors("")
         self.assertEqual(result["status"], "ok")
 
+    def test_dhcp_declines_warns_on_recent_conflicts(self) -> None:
+        result = app.parse_dhcp_declines("dnsmasq-dhcp: DHCPDECLINE(br-lan) 192.0.2.10 02:00:00:00:00:01")
+        self.assertEqual(result["status"], "warn")
+        self.assertIn("1 次", result["detail"])
+
+    def test_dhcp_declines_ok_without_events(self) -> None:
+        result = app.parse_dhcp_declines("")
+        self.assertEqual(result["status"], "ok")
+
     def test_successful_refresh_clears_stale_errors(self) -> None:
         app.STATE["errors"] = ["stale"]
         empty_checks = {"ok": True, "checks": []}

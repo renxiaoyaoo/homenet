@@ -61,13 +61,22 @@ VPN 或应用内自带代理可能绕开家庭分流；需要严格保证出口�
 
 离家后没有家庭透明代理，必须运行设备上的规则客户端：
 
-- iPhone/iPad：刷新名为 `self` 的节点订阅，并重新导入该设备对应的
-  `outer-<device>.shadowrocket.conf`；Shadowrocket 使用“配置/规则”模式，不能切全局。
+- iPhone/iPad：同时保留名为 `self` 的节点订阅和该设备对应的
+  `outer-<device>.shadowrocket.conf` 配置订阅，二者缺一不可。`self` 只提供节点，Outer
+  只提供分流规则和本设备的 WireGuard 配置。
 - Mac 使用 FlClash/Mihomo：刷新该设备的 `outer-<device>.yaml`，开启系统代理和虚拟网卡。
 - 每台设备继续使用自己的 outer 配置；不要互相复制 WireGuard 私钥。
 
+Shadowrocket 日常保持以下状态：
+
+1. 当前配置选中本设备的 Outer，`全局路由` 选择“配置”，不能选择“代理/全局”或“直连”。
+2. 首页只需选一个可用的普通 `self` 节点，建议 `1-reality`；该选择不决定 AI 专用出口。
+3. Outer 内部自动让 ChatGPT/OpenAI 使用 `OPENAI`，Claude/Gemini/Meta AI 使用
+   `JAPAN-AI`；不要把 `japan-ai` 当作首页全局节点。
+4. 节点变化时刷新 `self`；规则变化时在配置列表更新 Outer。无需删除后重新添加。
+
 如果手机完全不改配置：在家可以，因为家庭网负责分流；离家不可以保证相同结果，因为
-流量已经不经过 Pi。第一次更新外出配置后，日常只需正常刷新订阅，不需要反复改规则。
+流量已经不经过 Pi。
 
 ## 时区、语言和浏览器指纹
 

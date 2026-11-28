@@ -11,6 +11,7 @@
 - `strict-egress-on.sh`：保留 Pi 的公网 IPv6，阻止普通 LAN 客户端以原生 IPv6、外部 53 或 853 绕开家庭 DNS/代理，并把公网 IPv6 的 80/443/51820 入站限定到 Pi。
 - `strict-egress-off.sh`：显式回滚上述规则；日常恢复优先使用变更前的 `/root/firewall.*.backup`。
 - `wifi-radio1-guard.sh`：主路由 5G radio1 启动失败后的重试。开机 45 秒后才检查；仅在 radio1 未起来时执行 `wifi up radio1`，两次尝试至少间隔 3 分钟，不重启已在线的无线。线上安装位置是 `/root/wifi-radio1-guard.sh`，cron 每分钟运行一次。
+- `homenet-rescue.sh`：完全断网时的手动逃生开关。`direct` 只撤销 Pi 代理策略、临时 strict-egress 和 Pi DNS 依赖，不修改 WAN、Wi-Fi、LAN 或 DHCP 地址；`normal` 精确恢复切换前的 DHCP/防火墙配置与 watchdog 状态。
 - `presence-report.sh`：OpenWrt / WRT Room presence 上报脚本。线上 `presence-watch` 每 5 秒检查一次，变化稳定约 8 秒后立即上报；cron 每分钟仅作心跳兜底。
 
 ## NSS / ECM
@@ -72,6 +73,24 @@ rm -f /root/wifi-radio1-guard.sh /tmp/wifi-radio1-guard.log /tmp/wifi-radio1-gua
 不要把现有 main / IoT / guest SSID 改造成检修网；这些 SSID 已经有明确职责。
 
 检修通道应使用独立 Ops SSID 和独立 maintenance subnet，不要复用 Guest / IoT / 主 LAN。
+
+## 完全断网时
+
+用网线或 Ops Wi-Fi 登录主路由，不依赖 Pi、HomeNet Ops 或公网：
+
+```sh
+/root/homenet-rescue.sh direct
+```
+
+客户端重新连接后应恢复普通直连上网。修复 Pi/Mihomo 后恢复切换前状态：
+
+```sh
+/root/homenet-rescue.sh normal
+```
+
+完整 OpenWrt 备份使用 `sysupgrade -b` 创建。路由器仍可启动时可通过 LuCI
+“备份/升级”上传，或在 SSH 中执行 `sysupgrade -r <backup.tar.gz>`。恢复出厂后应先用
+网线连接默认管理地址，再导入同一台设备的完整备份；不要先手工重建网络。
 
 ## 严格出口策略
 

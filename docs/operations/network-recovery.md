@@ -22,6 +22,28 @@ git -C sub status --short --branch
 
 快照写入被 Git 忽略的 `runtime/snapshots/`，权限为 0700/0600，并附 SHA-256 清单。它不采集环境变量、Wi-Fi 配置或 secret 值。
 
+## 全网完全不可达
+
+不要先重启 Pi 或恢复单个 Mihomo 文件。用 Studio/MBP 网线或 Ops Wi-Fi 登录主路由，执行：
+
+```sh
+/root/homenet-rescue.sh direct
+```
+
+它停止并禁用 Mihomo watchdog，撤销路由器到 Pi 的代理策略，移除已知 strict-egress
+规则并切换公共 DNS。它不重拨 WAN、不修改 Wi-Fi、不重置网段。修好 Pi 后执行：
+
+```sh
+/root/homenet-rescue.sh normal
+```
+
+该命令只恢复进入紧急模式前保存的 DHCP、防火墙与 watchdog 状态。没有保存状态时会
+拒绝猜测。若主路由配置已经损坏，则使用恢复电脑离线包中的完整 OpenWrt 备份；
+恢复出厂后用网线连接默认管理地址，再通过 LuCI 或 `sysupgrade -r` 导入。
+
+离线恢复包由现有 `infra-backup` 日常任务在完成 OpenWrt 备份后刷新，不另设备份服务
+或定时器。包内应同时保留恢复指南、原始完整备份和可直接导入的 sysupgrade 备份。
+
 ## 判定规则
 
 - `FAIL`：探测确实执行且目标失败。

@@ -54,7 +54,8 @@ STATE: dict[str, Any] = {
 ROUTING_POLICIES = {
     "DIRECT": {"provider": "ops-routing-direct", "label": "DIRECT"},
     "PROXY": {"provider": "ops-routing-proxy", "label": "PROXY"},
-    "AI-NODES": {"provider": "ops-routing-ai", "label": "AI-NODES"},
+    "OPENAI": {"provider": "ops-routing-openai", "label": "OPENAI"},
+    "JAPAN-AI": {"provider": "ops-routing-japan-ai", "label": "JAPAN-AI"},
     "IPV6-NODES": {"provider": "ops-routing-ipv6", "label": "IPV6-NODES"},
 }
 ROUTING_DURATIONS = {"1h": 3600, "today": 86400, "7d": 604800, "forever": None}
@@ -945,7 +946,7 @@ async def mihomo_snapshot() -> dict[str, Any]:
         async with session.get(f"{MIHOMO_URL}/proxies") as resp:
             proxies = await resp.json()
         proxy_map = proxies.get("proxies") or {}
-        for name in ["PROXY", "PROXY-AUTO", "AI-AUTO", "AI-NODES", "GLOBAL"]:
+        for name in ["PROXY", "PROXY-AUTO", "OPENAI-AUTO", "OPENAI", "JAPAN-AI", "GLOBAL"]:
             item = proxy_map.get(name)
             if item:
                 result["groups"].append({"name": name, "type": item.get("type"), "now": item.get("now")})
@@ -1036,13 +1037,15 @@ async def probe_network_diagnostics(metadata: dict[str, Any]) -> dict[str, Any]:
     except Exception as exc:
         checks.append(check("router-speed-probe", "路由侧测速证据", "warn", f"{type(exc).__name__}: {exc}", "主路由 SSH 探测失败时先确认 OpenWrt 可达。"))
 
-    timeout = aiohttp.ClientTimeout(total=5)
+    timeout = aiohttp.ClientTimeout(total=15)
     connector = aiohttp.TCPConnector(ssl=False)
     async with aiohttp.ClientSession(timeout=timeout, headers={"User-Agent": "HomeNetConsole/1.0"}, connector=connector) as session:
         checks.extend(await asyncio.gather(
             timed_http_probe(session, "http-domestic", "国内网站", "https://www.baidu.com", 800, 2000, "国内网站慢时先看 WAN/DNS。"),
             timed_http_probe(session, "http-google", "Google 代理路径", "https://www.google.com", 2500, 6000, "Google 慢而国内正常时，先看 Mihomo 当前节点。", proxy=MIHOMO_HTTP_PROXY),
             timed_http_probe(session, "http-github", "GitHub 代理路径", "https://github.com", 3500, 8000, "GitHub 慢通常是代理节点或规则链路问题。", proxy=MIHOMO_HTTP_PROXY),
+            timed_http_probe(session, "http-openai-route", "OpenAI 专用路径", "https://chatgpt.com", 3500, 9000, "失败时检查 OPENAI 组；不得改成 DIRECT。", proxy=MIHOMO_HTTP_PROXY),
+            timed_http_probe(session, "http-japan-ai-route", "日本 AI 专用路径", "https://cleanip.io/who-am-i", 6000, 14000, "失败时检查 JAPAN-AI、1 号 Xray 和 IPRoyal；不得改成 DIRECT。", proxy=MIHOMO_HTTP_PROXY),
             return_exceptions=False,
         ))
 
@@ -1071,7 +1074,7 @@ async def probe_network_diagnostics(metadata: dict[str, Any]) -> dict[str, Any]:
         group_text = ", ".join(f"{item['name']}={item.get('now')}" for item in mihomo.get("groups", [])[:5])
         conn_count = int(mihomo.get("connections") or 0)
         status = "warn" if conn_count >= 300 else "ok"
-        checks.append(check("mihomo-current", "Mihomo 当前出口", status, f"{group_text}; connections={conn_count}", "外网慢时先看 PROXY/AI-AUTO 当前选中节点。", mihomo_entry))
+        checks.append(check("mihomo-current", "Mihomo 当前出口", status, f"{group_text}; connections={conn_count}", "外网慢时先看 PROXY、OPENAI 和 JAPAN-AI 当前选中节点。", mihomo_entry))
         if APPLE_HOME_HUB_IP:
             apns = [
                 row for row in mihomo.get("apple_home_hub", [])
@@ -1091,7 +1094,7 @@ async def probe_network_diagnostics(metadata: dict[str, Any]) -> dict[str, Any]:
 
     by_id = {item.get("id"): item for item in checks}
     domestic_ok = str((by_id.get("wan-domestic") or {}).get("status")) == "ok" and str((by_id.get("http-domestic") or {}).get("status")) == "ok"
-    foreign_bad = any(str((by_id.get(key) or {}).get("status")) in {"bad", "down"} for key in ["http-google", "http-github"])
+    foreign_bad = any(str((by_id.get(key) or {}).get("status")) in {"bad", "down"} for key in ["http-google", "http-github", "http-openai-route", "http-japan-ai-route"])
     room_warn = str((by_id.get("wifi-room-backhaul") or {}).get("status")) == "warn"
     weak_clients = str((by_id.get("wifi-weak-clients") or {}).get("status")) == "warn"
     mihomo_detail = str((by_id.get("mihomo-current") or {}).get("detail") or "")
@@ -1100,7 +1103,7 @@ async def probe_network_diagnostics(metadata: dict[str, Any]) -> dict[str, Any]:
         detail = "国内直连正常，Google/GitHub 超时；问题优先在国外出口、代理节点或规则链路。"
         if room_warn:
             detail += " 卧室回程偏弱，会叠加影响卧室设备。"
-        next_action = "先打开 Mihomo，看 PROXY 和 AI-AUTO 当前选中的节点；仍慢再看分流规则。"
+        next_action = "先打开 Mihomo，看 PROXY、OPENAI 和 JAPAN-AI 当前选中的节点；仍慢再看分流规则。"
         summary = next_action
         verdict_status = "bad"
     elif room_warn or weak_clients:
@@ -1146,7 +1149,7 @@ def build_console(metadata: dict[str, Any], services: list[dict[str, Any]], port
     network_diagnostics = network_diagnostics or {"checks": []}
     network_items = list(network_diagnostics.get("checks") or [])
     network_by_id = {item.get("id"): item for item in network_items}
-    proxy_status = domain_status([str((network_by_id.get(key) or {}).get("status") or "unknown") for key in ["http-google", "http-github", "mihomo-current"]])
+    proxy_status = domain_status([str((network_by_id.get(key) or {}).get("status") or "unknown") for key in ["http-google", "http-github", "http-openai-route", "http-japan-ai-route", "mihomo-current"]])
     dns_proxy = domain_status([service_status(services, "adguard"), service_status(services, "mihomo"), proxy_status])
     runtime = domain_status([service_status(services, key) for key in ["homenet-ops", "adguard", "mihomo", "home-assistant", "uptime-kuma", "cloudflared", "wireguard"]])
     remote = domain_status([service_status(services, key) for key in ["cloudflared", "wireguard", "caddy", "ddns-go"]])
@@ -1353,7 +1356,7 @@ def ensure_overlay() -> None:
     providers = config.setdefault("rule-providers", {})
     rules = config.setdefault("rules", [])
     overlay = []
-    for policy in ["DIRECT", "AI-NODES", "IPV6-NODES", "PROXY"]:
+    for policy in ["DIRECT", "OPENAI", "JAPAN-AI", "IPV6-NODES", "PROXY"]:
         provider = ROUTING_POLICIES[policy]["provider"]
         providers[provider] = {"type": "file", "behavior": "classical", "format": "yaml", "path": f"./rules/{provider}.yaml"}
         overlay.append(f"RULE-SET,{provider},{policy}")

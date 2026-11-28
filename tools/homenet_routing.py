@@ -12,7 +12,8 @@ from typing import Any
 ROUTING_PERMANENT_RULE_TARGETS = {
     "DIRECT": "my-direct.yaml",
     "PROXY": "my-proxy.yaml",
-    "AI-NODES": "my-ai.yaml",
+    "OPENAI": "openai.yaml",
+    "JAPAN-AI": "japan-ai.yaml",
     "IPV6-NODES": "my-ipv6.yaml",
 }
 

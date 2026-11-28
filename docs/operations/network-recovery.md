@@ -71,6 +71,7 @@ git -C sub status --short --branch
 - Mihomo：恢复最后验证配置，运行语法检查后再 reload；失败时由 watchdog 退回直连 DNS/关闭策略。
 - WAN：代理 watchdog 不再重拨。只有明确启用独立 `wan-watchdog.sh` 时才允许自动重拨。
 - Worker：使用 Cloudflare 版本回滚；凭据从本机 0600 文件或 chezmoi/age 密文重新注入，不能依赖 Cloudflare 回读。
+- AI 分流与日本 ISP 的独立检查、设备配置和局部回退见 [AI 分流与日本 ISP 出口运行指南](ai-routing.md)。单一 AI 出口故障不得升级成 OpenWrt 全局重置。
 
 ## 恢复完成标准
 

@@ -287,6 +287,8 @@ function buildHomeIncident(state: State): HomeIncident {
   const domestic = get("http-domestic");
   const google = get("http-google");
   const github = get("http-github");
+  const openai = get("http-openai-route");
+  const japanAi = get("http-japan-ai-route");
   const room = get("wifi-room-backhaul") || get("room-ap");
   const mihomo = get("mihomo-current");
   const pi = get("server-runtime");
@@ -309,14 +311,20 @@ function buildHomeIncident(state: State): HomeIncident {
     };
   }
 
-  if (statusIsProblem(google?.status) || statusIsProblem(github?.status) || statusIsProblem(mihomo?.status)) {
+  if (
+    statusIsProblem(google?.status) ||
+    statusIsProblem(github?.status) ||
+    statusIsProblem(openai?.status) ||
+    statusIsProblem(japanAi?.status) ||
+    statusIsProblem(mihomo?.status)
+  ) {
     return {
       status: "warn",
       title: "代理路径异常",
-      summary: "国内网络正常，但 Google/GitHub 或当前出口异常，问题集中在 Mihomo 节点/分流。",
-      action: "打开 Mihomo，切换 PROXY / AI-AUTO 当前节点。",
+      summary: "国内网络正常，但普通代理、OpenAI、日本 AI 或当前出口异常，问题集中在 Mihomo 节点/分流。",
+      action: "打开 Mihomo，检查 PROXY / OPENAI / JAPAN-AI 当前节点。",
       entry: mihomo?.entry,
-      evidence: evidence(google, github, mihomo)
+      evidence: evidence(google, github, openai, japanAi)
     };
   }
 

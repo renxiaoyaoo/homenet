@@ -59,13 +59,22 @@ reload_mihomo() {
 
 refresh_custom_rule_providers() {
   local provider
-  for provider in my-ai my-ipv6 my-direct my-proxy my-home; do
+  for provider in openai japan-ai my-ipv6 my-direct my-proxy my-home; do
     if ! curl -fsS --connect-timeout 5 --max-time 20 -X PUT \
       "http://127.0.0.1:9090/providers/rules/${provider}" \
       -H "Authorization: Bearer ${SECRET}" >/dev/null; then
       echo "rule provider refresh failed: ${provider}; scheduled refresh remains active" >&2
     fi
   done
+}
+
+refresh_self_proxy_provider() {
+  if ! curl -fsS --connect-timeout 5 --max-time 30 -X PUT \
+    "http://127.0.0.1:9090/providers/proxies/self" \
+    -H "Authorization: Bearer ${SECRET}" >/dev/null; then
+    echo "proxy provider refresh failed: self; scheduled refresh remains active" >&2
+    return 1
+  fi
 }
 
 ensure_geosite() {
@@ -89,6 +98,7 @@ if [[ "${FORCE_RELOAD}" == "1" ]]; then
   python3 "${ROOT_DIR}/maintenance/mihomo/apply-ops-routing-overlay.py" "${TARGET}"
   ensure_geosite
   reload_mihomo
+  refresh_self_proxy_provider || true
   refresh_custom_rule_providers
   echo "mihomo config reloaded"
   exit 0
@@ -170,6 +180,7 @@ if ! reload_mihomo; then
   exit 1
 fi
 
+refresh_self_proxy_provider || true
 refresh_custom_rule_providers
 
 rm -f "${BACKUP}"

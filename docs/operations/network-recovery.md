@@ -42,7 +42,10 @@ git -C sub status --short --branch
 恢复出厂后用网线连接默认管理地址，再通过 LuCI 或 `sysupgrade -r` 导入。
 
 离线恢复包由现有 `infra-backup` 日常任务在完成 OpenWrt 备份后刷新，不另设备份服务
-或定时器。包内应同时保留恢复指南、原始完整备份和可直接导入的 sysupgrade 备份。
+或定时器。包内同时保留两类文件：每日更新、可能带有事故改动的 `latest`，以及只有在
+真实客户端验证网络正常后才人工更新的 `known-good`。配置事故或恢复出厂时默认导入
+`openwrt-sysupgrade-known-good.tar.gz`；通过 `KNOWN-GOOD.txt` 确认冻结时间和说明。
+日常任务不得自动覆盖 `known-good`。
 
 ## 判定规则
 

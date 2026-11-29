@@ -41,6 +41,8 @@ p {
 
 .shell {
   display: grid;
+  align-content: start;
+  grid-template-rows: auto auto auto;
   gap: 16px;
   width: min(1180px, 100%);
   min-height: 100vh;
@@ -141,6 +143,7 @@ p {
 
 .tabs {
   display: grid;
+  align-self: start;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
   width: min(560px, 100%);
@@ -465,6 +468,7 @@ p {
 
 .pageStack {
   display: grid;
+  align-content: start;
   gap: 14px;
 }
 

@@ -1,6 +1,6 @@
 # HomeNet Ops
 
-HomeNet Ops 是当前家庭网络的轻量 operations surface。它不替代 Uptime Kuma、AdGuard、Mihomo Dashboard 或 Home Assistant，只负责把“现在是否正常、坏在哪、从哪里进去、下一步做什么”放到一个页面里。
+HomeNet Ops 是家庭网络唯一的日常入口：看状态、排障、找设备、改分流、进服务。
 
 - 状态：首页只显示当前结论、四条真实路径、异常风险、常用入口和下一步。
 - 排障：按故障层展示证据，并放置事故快照、最短恢复顺序和最近事故结论。
@@ -13,9 +13,10 @@ HomeNet Ops 是当前家庭网络的轻量 operations surface。它不替代 Upt
 - AdGuard 仍是 DNS、广告拦截、查询日志的源头。
 - Mihomo 仍是 rule matching、proxy groups、outbound chains 的源头。
 - Home Assistant 负责家庭自动化和设备控制。
-- Uptime Kuma 负责通知告警和可用性历史。
-- Cloudflare Access/Tunnel 负责受保护的外部入口。
-- HomeNet Ops 负责日常入口、当前状态、排障路径和配置来源提示；它只读观察，不代替源系统改配置。
+- HomeNet Ops：唯一日常入口和排障入口。
+- Cloudflare App Launcher：远程应用目录和 Access 登录页，不负责监控或排障。
+- Uptime Kuma：持续探测、通知和历史，不负责配置或故障定位。
+- Cloudflare Tunnel/Access：受保护的远程传输和访问控制。
 
 ## 技术栈
 
@@ -28,6 +29,8 @@ HomeNet Ops 是当前家庭网络的轻量 operations surface。它不替代 Upt
 - 模块计划：从 `homenet.metadata.v1` 的 `module_plan` 派生，用于 Topology 的 Module Plan 和 Fix 的 module-level Checks / Rollback。
 
 Primary operations entry：declared by the deployment instance remote entries, for example `https://ops.example.invalid/`.
+
+网络故障也从 HomeNet Ops 的“排障”页开始。主网络不可用时，Ops Wi-Fi 与 Studio/MBP 只是进入同一页面和管理面的备用接入方式，不是另一套入口。
 
 LAN entries：`http://home.lan/` 或 `http://ops.lan/`
 

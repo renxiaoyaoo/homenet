@@ -108,6 +108,7 @@ def instance_from_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
         "wifi": metadata.get("wifi") or {},
         "devices": metadata.get("devices") or [],
         "services": metadata.get("service_directory") or [],
+        "remote_ingress": metadata.get("remote_ingress") or [],
     }
 
 
@@ -1182,7 +1183,7 @@ def build_console(metadata: dict[str, Any], services: list[dict[str, Any]], port
     room_detail = str((foundation_by_id.get("room-ap") or {}).get("detail") or "卧室覆盖由 WRT Room 承担。")
 
     layers = [
-        layer("rescue-path", "检修通道", "ok" if rescue == "ok" else "warn", "Ops Wi-Fi、Console、Pi SSH 组成检修入口。", "主网络复杂路径坏了，连检修 Wi-Fi 后从这里进 Pi。"),
+        layer("rescue-path", "检修入口", "ok" if rescue == "ok" else "warn", "HomeNet Ops 是唯一入口；Ops Wi-Fi 和 Studio/MBP 是主网中断时的接入方式。", "打开 HomeNet Ops 的排障页。"),
         layer("gateway-wan", "主路由 / WAN", gateway, "OpenWrt LuCI/SSH 是基础入口。", "如果这里异常，先查 OpenWrt WAN、DHCP、接口和防火墙。"),
         layer("main-wifi-5g", "Wi-Fi / Radio", wifi_status, str((wifi_problem or {}).get("detail") or "2.4G、5G 和声明的 SSID 已检查。"), "Wi-Fi 异常时先看 OpenWrt wireless/radio，不改 DNS/Proxy。"),
         layer("room-ap", "卧室 WRT", room, room_detail, "卧室慢时先查 WRT Room 回程和管理入口，不做全网重构。", f"http://{ROOM_AP_IP}/"),

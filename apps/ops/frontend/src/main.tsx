@@ -147,6 +147,7 @@ type State = {
     site?: { display_name?: string; name?: string; domain?: string };
     networks?: Record<string, { cidr?: string; purpose?: string; dns_mode?: string; proxy_mode?: string }>;
     wifi?: Record<string, { ssid?: string; network?: string; band?: string; purpose?: string; broadcast_by?: string[] }>;
+    remote_ingress?: Array<{ id?: string; name?: string; href?: string; kind?: string; target?: string }>;
   };
   remote_access?: { clients?: Array<{ status?: Status; endpoint_scope?: string; name?: string }> };
   ops_network?: { ok?: boolean; ssid?: string; gateway?: string; dns?: string; clients?: Array<{ ip?: string; name?: string }> };
@@ -163,7 +164,7 @@ const emptyState: State = {
 };
 
 const tabs: Array<{ id: View; label: string; icon: React.ReactNode }> = [
-  { id: "home", label: "状态", icon: <Compass size={16} /> },
+  { id: "home", label: "首页", icon: <Compass size={16} /> },
   { id: "diagnose", label: "排障", icon: <RadioTower size={16} /> },
   { id: "devices", label: "设备", icon: <Laptop size={16} /> },
   { id: "routing", label: "分流", icon: <Globe2 size={16} /> },
@@ -483,7 +484,7 @@ function App() {
           <span><Home size={22} /></span>
           <div>
             <h1>{siteName}</h1>
-            <p>HomeNet Console · open core + private instance</p>
+            <p>家庭网络状态与排障</p>
           </div>
         </div>
         <div className={`live ${connected ? "ok" : "bad"}`}><span />{connected ? "Live" : "Reconnect"}</div>
@@ -497,7 +498,7 @@ function App() {
         ))}
       </nav>
 
-      {view === "home" && <HomeView state={state} />}
+      {view === "home" && <HomeView state={state} onDiagnose={() => selectView("diagnose")} />}
       {view === "diagnose" && <DiagnoseView state={state} />}
       {view === "devices" && <DevicesView state={state} query={query} setQuery={setQuery} />}
       {view === "routing" && <RoutingView />}
@@ -506,7 +507,7 @@ function App() {
   );
 }
 
-function HomeView({ state }: { state: State }) {
+function HomeView({ state, onDiagnose }: { state: State; onDiagnose: () => void }) {
   const incident = buildHomeIncident(state);
   const pathChecks = [
     { id: "http-domestic", label: "国内直连", fallback: "检查 WAN 与 DNS" },
@@ -523,8 +524,6 @@ function HomeView({ state }: { state: State }) {
   const quickEntries = ["openwrt-luci", "mihomo", "homenet-ops", "home-assistant"]
     .map((id) => entryMap.get(id))
     .filter((entry): entry is ConsoleEntry => Boolean(entry));
-  const rescue = (state.console?.layers || []).find((layer) => layer.id === "rescue-path");
-
   return (
     <section className="homeSimple">
       <div className={`answerCard ${cls(incident.status)}`}>
@@ -550,7 +549,7 @@ function HomeView({ state }: { state: State }) {
         <Panel title={problems.length ? "当前需要处理" : "当前无需处理"} icon={<Wrench size={18} />}>
           <div className="nextAction">
             <b>{incident.action}</b>
-            {incident.entry && <a href={incident.entry} target="_blank" rel="noreferrer">打开处理入口<ArrowUpRight size={14} /></a>}
+            <button className="diagnoseEntry" onClick={onDiagnose}><RadioTower size={15} />打开排障</button>
           </div>
         </Panel>
 
@@ -561,7 +560,7 @@ function HomeView({ state }: { state: State }) {
         </Panel>
       </div>
 
-      <div className="actionGrid">
+      {problems.length > 0 && (
         <Panel title="异常与风险" icon={<Search size={18} />}>
           <div className="problemList">
             {problems.map((item) => (
@@ -570,30 +569,9 @@ function HomeView({ state }: { state: State }) {
                 <span><b>{item.title || item.id}</b><p>{item.detail || item.next_action || "等待证据。"}</p></span>
               </div>
             ))}
-            {!problems.length && <p className="quietOk"><CheckCircle2 size={16} /> 没有发现会影响日常上网的异常。</p>}
           </div>
         </Panel>
-
-        <Panel title="检修通道" icon={<Wifi size={18} />}>
-          <div className={`rescueLine ${cls(rescue?.status || (state.ops_network?.ok ? "ok" : "unknown"))}`}>
-            {icon(rescue?.status || (state.ops_network?.ok ? "ok" : "unknown"))}
-            <div>
-              <b>{rescue?.title || "Ops Wi-Fi / Pi"}</b>
-              <p>{rescue?.detail || "主网络复杂路径坏了：设备连检修 Wi-Fi，自己开代理访问 Codex，再让 Codex 进 Pi 排查。"}</p>
-            </div>
-          </div>
-        </Panel>
-      </div>
-
-      <Panel title="手机连上 Wi-Fi 但打不开网页？" icon={<Layers3 size={18} />}>
-        <div className="detailHint">
-          <div>
-            <b>先看上面的“真实客户端”和“自动代理”。</b>
-            <p>两项都正常时，问题更可能在手机的私有地址、旧 DHCP/DNS 或当前接入点；先关开一次 Wi-Fi。任一项异常，再进“排障”，不要重置路由器。</p>
-          </div>
-          <span>先定位，再动作</span>
-        </div>
-      </Panel>
+      )}
     </section>
   );
 }
@@ -618,6 +596,8 @@ function DiagnoseView({ state }: { state: State }) {
   const networks = state.instance?.networks || {};
   const wifi = state.instance?.wifi || {};
   const snapshotCommand = "./homenet snapshot --instance instances/renxiaoyao";
+  const opsEntry = (state.console?.entries || []).find((entry) => entry.id === "homenet-ops");
+  const localOpsHref = opsEntry?.local_href || "http://192.168.10.5:9999/";
 
   const copySnapshot = async () => {
     if (navigator.clipboard) {
@@ -638,7 +618,14 @@ function DiagnoseView({ state }: { state: State }) {
 
   return (
     <section className="pageStack">
-      <PageHeader title="排障与恢复" text="从低层往上查。先留证据，只修第一个异常层；不要同时改路由、DNS 和代理。" />
+      <PageHeader title="排障" text="网络有问题只看这里：先留证据，再处理第一处异常。" />
+      <Panel title="唯一故障入口" icon={<RadioTower size={18} />}>
+        <div className="singleEntry">
+          <b>HomeNet Ops / 排障</b>
+          <p>日常和远程都从本页进入。主网络不可用时，连 Ops Wi-Fi，用 Studio 或 MBP 打开局域网入口。</p>
+          <a href={`${localOpsHref}?view=diagnose`} target="_blank" rel="noreferrer">局域网入口<ArrowUpRight size={13} /></a>
+        </div>
+      </Panel>
       <div className="topologyGrid">
         {domains.map((domain, index) => (
           <article className={`domainCard ${cls(domain.status)}`} key={domain.id}>
@@ -664,23 +651,14 @@ function DiagnoseView({ state }: { state: State }) {
 
         <Panel title="最短恢复顺序" icon={<Wrench size={18} />}>
           <ol className="recoverySteps">
-            <li><b>管理入口</b><span>Studio 有线或 Ops Wi-Fi 能进路由器和 Pi</span></li>
+            <li><b>进入本页</b><span>主网断开时用 Ops Wi-Fi + Studio/MBP</span></li>
             <li><b>基础网络</b><span>WAN、DHCP、主 Wi-Fi 和国内直连</span></li>
             <li><b>DNS / 代理</b><span>AdGuard、Mihomo、真实客户端路径</span></li>
             <li><b>房间覆盖</b><span>WRT Room 回程与真实客户端</span></li>
-            <li><b>外部入口</b><span>Cloudflare、WireGuard；最后再处理</span></li>
+            <li><b>远程入口</b><span>Cloudflare、WireGuard 最后处理</span></li>
           </ol>
         </Panel>
       </div>
-
-      <Panel title="11 月 22 日事故：只保留四条结论" icon={<AlertTriangle size={18} />}>
-        <div className="postmortemGrid">
-          <article><b>触发</b><p>Mihomo、DNS、strict-route 与 OpenWrt 出口规则在同一窗口变更，无法归因到单条规则。</p></article>
-          <article><b>扩大</b><p>重置主路由和修改 Pi 让现场继续变化，管理路径、DHCP、Wi-Fi 与代理同时漂移。</p></article>
-          <article><b>以后</b><p>一次只改一个故障域；改前快照；先测试真实客户端；失败立即回到已知配置。</p></article>
-          <article><b>边界</b><p>当前运行态已验证；未做断电重启演练。公网 IPv6 443 仍是独立遗留项。</p></article>
-        </div>
-      </Panel>
 
       <Panel title="网络和 Wi-Fi" icon={<Wifi size={18} />}>
         <div className="miniGrid">
@@ -722,7 +700,7 @@ function DevicesView({ state, query, setQuery }: { state: State; query: string; 
 
   return (
     <section className="pageStack">
-      <PageHeader title="设备" text="按 IP 查看设备是谁、当前是否在线，以及当前二层证据来自 DHCP、neighbor 还是 WRT Room 中继。" />
+      <PageHeader title="设备" text="在线状态与当前 IP。" />
       <div className="summaryStrip">
         <span><b>{summary.total ?? devices.length}</b> 总数</span>
         <span><b>{summary.online ?? 0}</b> 在线</span>
@@ -758,10 +736,16 @@ function ServicesView({ state, query, setQuery }: { state: State; query: string;
       return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
     });
   }, [visible]);
+  const launcher = (state.instance?.remote_ingress || []).find((entry) => entry.id === "cf-access-launcher");
 
   return (
     <section className="pageStack">
-      <PageHeader title="服务" text="这里回答：我家有什么、怎么进、谁负责。端口只是摘要，不做主视图。" />
+      <PageHeader title="服务" text="查看服务状态、入口和职责。" />
+      <div className="roleGrid">
+        <article><b>HomeNet Ops</b><p>唯一日常入口：状态、排障、设备、分流和服务目录。</p></article>
+        <article><b>Cloudflare Launcher</b><p>远程应用目录和 Access 登录页，不监控、不排障。</p>{launcher?.href && <a href={launcher.href} target="_blank" rel="noreferrer">打开<ArrowUpRight size={13} /></a>}</article>
+        <article><b>Uptime Kuma</b><p>持续探测、通知和历史，不改配置。</p></article>
+      </div>
       <label className="search">
         <Search size={16} />
         <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索服务" />
@@ -863,7 +847,7 @@ function RoutingView() {
 
   return (
     <section className="pageStack">
-      <PageHeader title="分流" text={rules.write_enabled ? "可添加临时规则或永久候选；每次写入都有审计记录，reload 失败会自动回滚。" : "当前为只读模式；请通过受审查的 CLI/Git 流程变更。"} />
+      <PageHeader title="分流" text={rules.write_enabled ? "管理临时规则和永久候选；失败自动回滚。" : "只读模式。"} />
       {rules.write_enabled && <Panel title="添加规则" icon={<Globe2 size={18} />}>
         <div className="routingForm">
           <label><span>网站</span><input value={target} onChange={(event) => setTarget(event.target.value)} placeholder="example.com 或完整网址" /></label>

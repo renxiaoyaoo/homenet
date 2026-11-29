@@ -151,6 +151,8 @@ p {
 }
 
 .tabs button {
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
   gap: 7px;
   min-height: 38px;
@@ -159,6 +161,14 @@ p {
   background: transparent;
   color: #5d5d57;
   font-weight: 760;
+}
+
+.tabs button svg,
+.panel > header svg,
+.pathCard svg,
+.deviceMain > svg,
+.serviceCard header > svg {
+  flex: 0 0 auto;
 }
 
 .tabs button.active {
@@ -314,6 +324,7 @@ p {
 }
 
 .nextAction a,
+.diagnoseEntry,
 .quickEntry {
   display: inline-flex;
   align-items: center;
@@ -331,6 +342,13 @@ p {
 
 .nextAction a {
   width: fit-content;
+  background: #20201d;
+  color: #ffffff;
+}
+
+.diagnoseEntry {
+  width: fit-content;
+  border-color: #20201d;
   background: #20201d;
   color: #ffffff;
 }
@@ -448,6 +466,61 @@ p {
 .pageStack {
   display: grid;
   gap: 14px;
+}
+
+.singleEntry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 14px;
+  align-items: center;
+}
+
+.singleEntry b,
+.singleEntry p {
+  grid-column: 1;
+}
+
+.singleEntry a,
+.roleGrid a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #20201d;
+  font-size: 12px;
+  font-weight: 760;
+  text-decoration: none;
+}
+
+.singleEntry a {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  border: 1px solid rgba(32, 32, 29, 0.1);
+  border-radius: 7px;
+  padding: 7px 9px;
+}
+
+.roleGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.roleGrid article {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  border-left: 2px solid #d5d5cc;
+  padding-left: 10px;
+}
+
+.roleGrid b {
+  font-size: 13px;
+}
+
+.roleGrid p {
+  color: #686862;
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .pageHeader h2 {
@@ -735,27 +808,6 @@ p {
 
 .recoverySteps b {
   color: #20201d;
-  font-size: 12px;
-}
-
-.postmortemGrid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 9px;
-}
-
-.postmortemGrid article {
-  border-left: 2px solid #d5d5cc;
-  padding-left: 10px;
-}
-
-.postmortemGrid b {
-  color: #20201d;
-  font-size: 13px;
-}
-
-.postmortemGrid p {
-  margin-top: 5px;
   font-size: 12px;
 }
 
@@ -1069,12 +1121,15 @@ p {
 @media (max-width: 900px) {
   .homeGrid,
   .actionGrid,
-  .postmortemGrid,
   .topologyGrid,
   .recoveryGrid,
   .summaryStrip,
   .twoCols,
   .routingForm {
+    grid-template-columns: 1fr;
+  }
+
+  .roleGrid {
     grid-template-columns: 1fr;
   }
 
@@ -1108,6 +1163,16 @@ p {
 
   .answerCard {
     grid-template-columns: 1fr;
+  }
+
+  .singleEntry {
+    grid-template-columns: 1fr;
+  }
+
+  .singleEntry a {
+    grid-column: 1;
+    grid-row: auto;
+    width: fit-content;
   }
 
   .quickLinks {

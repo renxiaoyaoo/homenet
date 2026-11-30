@@ -7,5 +7,5 @@ After=network-online.target docker.service
 Type=oneshot
 User=pi
 Group=pi
-WorkingDirectory=/home/pi/network
-ExecStart=/home/pi/network/maintenance/adguard/update-domestic-upstreams.sh --reload
+WorkingDirectory=/home/pi/apps/network/homenet
+ExecStart=/home/pi/apps/network/homenet/maintenance/adguard/update-domestic-upstreams.sh --reload

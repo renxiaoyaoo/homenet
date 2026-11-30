@@ -14,14 +14,14 @@ DNS 缓存使用 `cache_ttl_min: 60` 和 `cache_optimistic: true`，减少 App �
 更新国内域名分流文件：
 
 ```sh
-bash /home/pi/network/maintenance/adguard/update-domestic-upstreams.sh --reload
+bash /home/pi/apps/network/homenet/maintenance/adguard/update-domestic-upstreams.sh --reload
 ```
 
 安装每天自动更新：
 
 ```sh
-sudo install -m 644 /home/pi/network/maintenance/systemd/adguard-domestic-upstreams.service /etc/systemd/system/adguard-domestic-upstreams.service
-sudo install -m 644 /home/pi/network/maintenance/systemd/adguard-domestic-upstreams.timer /etc/systemd/system/adguard-domestic-upstreams.timer
+sudo install -m 644 /home/pi/apps/network/homenet/maintenance/systemd/adguard-domestic-upstreams.service /etc/systemd/system/adguard-domestic-upstreams.service
+sudo install -m 644 /home/pi/apps/network/homenet/maintenance/systemd/adguard-domestic-upstreams.timer /etc/systemd/system/adguard-domestic-upstreams.timer
 sudo systemctl daemon-reload
 sudo systemctl enable --now adguard-domestic-upstreams.timer
 ```

@@ -5,8 +5,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=/home/pi/network
-ExecStart=/usr/bin/python3 /home/pi/network/maintenance/presence/presence-receiver.py
+WorkingDirectory=/home/pi/apps/network/homenet
+ExecStart=/usr/bin/python3 /home/pi/apps/network/homenet/maintenance/presence/presence-receiver.py
 Restart=always
 RestartSec=3
 

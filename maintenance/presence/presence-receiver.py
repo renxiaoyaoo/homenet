@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HOST = os.getenv("PRESENCE_RECEIVER_HOST", "0.0.0.0")
 PORT = int(os.getenv("PRESENCE_RECEIVER_PORT", "9977"))
-STATE_FILE = os.getenv("PRESENCE_STATE_FILE", "/home/pi/network/maintenance/state/presence/presence.json")
+STATE_FILE = os.getenv("PRESENCE_STATE_FILE", "/home/pi/apps/network/homenet/maintenance/state/presence/presence.json")
 HA_WEBHOOK = os.getenv("PRESENCE_HA_WEBHOOK", "http://127.0.0.1:8123/api/webhook/openwrt_presence_update")
 EXPECTED_APS = [x.strip() for x in os.getenv("PRESENCE_EXPECTED_APS", "main,room").split(",") if x.strip()]
 TTL_SECONDS = int(os.getenv("PRESENCE_TTL_SECONDS", "180"))

@@ -32,7 +32,7 @@ def provider(name: str) -> dict:
 
 
 def main() -> int:
-    config_path = Path(sys.argv[1] if len(sys.argv) > 1 else "/home/pi/network/mihomo/config.yaml")
+    config_path = Path(sys.argv[1] if len(sys.argv) > 1 else "/home/pi/apps/network/homenet/mihomo/config.yaml")
     rules_dir = config_path.parent / "rules"
     rules_dir.mkdir(parents=True, exist_ok=True)
     for name, _policy in POLICIES:

@@ -125,5 +125,5 @@ IPv6 出入站、WireGuard 回家入口、LAN 内 IPv6 和独立 Ops 检修网�
 通用架构、部署和故障排查维护在项目主入口：
 
 ```text
-/home/pi/network/README.md
+/home/pi/apps/network/homenet/README.md
 ```

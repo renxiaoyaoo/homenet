@@ -50,11 +50,11 @@ HomeNet Ops 容器直接监听 `9999`，由 Docker `restart: unless-stopped` 保
 
 - `http://127.0.0.1:9090/connections`
 - `http://127.0.0.1:9090/traffic`
-- 自动只读读取 `/home/pi/network/mihomo/config.yaml` 里的 controller secret，不需要手动填写
+- 自动只读读取 `/home/pi/apps/network/homenet/mihomo/config.yaml` 里的 controller secret，不需要手动填写
 
 Health Checks 会在打开 HomeNet 主页面时刷新一次，只读不改配置：
 
-- 读取 `/home/pi/network/adguard/conf/upstream-domestic.conf`
+- 读取 `/home/pi/apps/network/homenet/adguard/conf/upstream-domestic.conf`
 - SSH 到 OpenWrt 检查 `aweme.snssdk.com` 是否返回真实国内 IP
 - SSH 到 OpenWrt 检查 `github.com` 是否返回 Mihomo fake-ip
 - 用国内解析结果测试是否命中 OpenWrt `MIHOMO_CN4`
@@ -148,7 +148,7 @@ homenet-ops stop
 把命令链接到用户命令目录：
 
 ```bash
-ln -sfn /home/pi/network/apps/ops/homenet-ops.sh /home/pi/.local/bin/homenet-ops
+ln -sfn /home/pi/apps/network/homenet/apps/ops/homenet-ops.sh /home/pi/.local/bin/homenet-ops
 ```
 
 在真实部署 workspace 中，命令优先使用根目录 `docker-compose.yml`；只有根目录没有 Compose 时，才使用应用目录的通用 Compose。

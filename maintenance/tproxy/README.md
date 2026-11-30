@@ -5,7 +5,7 @@
 - `mihomo-gateway.sh`：配置本机 IPv4 TProxy 接管规则
 - `mihomo-tproxy-route.sh`：配置本机 IPv4 TProxy 路由表并清理旧 IPv6 接管规则
 
-配套 service 在 `/home/pi/network/maintenance/systemd/`。
+配套 service 在 `/home/pi/apps/network/homenet/maintenance/systemd/`。
 
 ## 当前职责
 
@@ -24,10 +24,10 @@ UDP/443 不在 TProxy 脚本侧按域名或 IP 段额外放行。fake-ip 场景�
 仓库备份：
 
 ```text
-/home/pi/network/maintenance/tproxy/mihomo-gateway.sh
-/home/pi/network/maintenance/tproxy/mihomo-tproxy-route.sh
-/home/pi/network/maintenance/systemd/mihomo-gateway.service
-/home/pi/network/maintenance/systemd/mihomo-tproxy-route.service
+/home/pi/apps/network/homenet/maintenance/tproxy/mihomo-gateway.sh
+/home/pi/apps/network/homenet/maintenance/tproxy/mihomo-tproxy-route.sh
+/home/pi/apps/network/homenet/maintenance/systemd/mihomo-gateway.service
+/home/pi/apps/network/homenet/maintenance/systemd/mihomo-tproxy-route.service
 ```
 
 系统运行位置：
@@ -42,10 +42,10 @@ UDP/443 不在 TProxy 脚本侧按域名或 IP 段额外放行。fake-ip 场景�
 ## 从仓库恢复到系统
 
 ```bash
-sudo install -m 755 /home/pi/network/maintenance/tproxy/mihomo-gateway.sh /usr/local/bin/mihomo-gateway.sh
-sudo install -m 755 /home/pi/network/maintenance/tproxy/mihomo-tproxy-route.sh /usr/local/bin/mihomo-tproxy-route.sh
-sudo install -m 644 /home/pi/network/maintenance/systemd/mihomo-gateway.service /etc/systemd/system/mihomo-gateway.service
-sudo install -m 644 /home/pi/network/maintenance/systemd/mihomo-tproxy-route.service /etc/systemd/system/mihomo-tproxy-route.service
+sudo install -m 755 /home/pi/apps/network/homenet/maintenance/tproxy/mihomo-gateway.sh /usr/local/bin/mihomo-gateway.sh
+sudo install -m 755 /home/pi/apps/network/homenet/maintenance/tproxy/mihomo-tproxy-route.sh /usr/local/bin/mihomo-tproxy-route.sh
+sudo install -m 644 /home/pi/apps/network/homenet/maintenance/systemd/mihomo-gateway.service /etc/systemd/system/mihomo-gateway.service
+sudo install -m 644 /home/pi/apps/network/homenet/maintenance/systemd/mihomo-tproxy-route.service /etc/systemd/system/mihomo-tproxy-route.service
 sudo systemctl daemon-reload
 sudo systemctl enable mihomo-gateway.service mihomo-tproxy-route.service
 sudo systemctl restart mihomo-gateway.service mihomo-tproxy-route.service

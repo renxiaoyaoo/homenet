@@ -36,17 +36,17 @@ services:
         max-file: "3"
     volumes:
       - /home/pi/.ssh:/root/.ssh:ro
-      - ${HOMENET_WORKSPACE:-/home/pi/network}/apps/ops/app.py:/app/app.py:ro
-      - ${HOMENET_WORKSPACE:-/home/pi/network}/apps/ops/static:/app/static:ro
-      - ${HOMENET_WORKSPACE:-/home/pi/network}/mihomo/config.yaml:/mihomo-config.yaml:ro
-      - ${HOMENET_WORKSPACE:-/home/pi/network}/mihomo:/mihomo-config
-      - ${HOMENET_WORKSPACE:-/home/pi/network}/mihomo/rules:/mihomo-rules
-      - ${HOMENET_WORKSPACE:-/home/pi/network}/runtime:/runtime
-      - ${HOMENET_WORKSPACE:-/home/pi/network}/adguard/conf:/adguard-conf:ro
-      - ${HOMENET_WORKSPACE:-/home/pi/network}/maintenance/state:/maintenance-state:ro
-      - ${HOMENET_INSTANCE_PATH:-/home/pi/network/instances/example-openwrt-pi}:/homenet-instance:ro
-      - ${HOMENET_WORKSPACE:-/home/pi/network}/tools:/tools:ro
-      - ${HOMENET_WORKSPACE:-/home/pi/network}/schemas:/schemas:ro
+      - ${HOMENET_WORKSPACE:-/home/pi/apps/network/homenet}/apps/ops/app.py:/app/app.py:ro
+      - ${HOMENET_WORKSPACE:-/home/pi/apps/network/homenet}/apps/ops/static:/app/static:ro
+      - ${HOMENET_WORKSPACE:-/home/pi/apps/network/homenet}/mihomo/config.yaml:/mihomo-config.yaml:ro
+      - ${HOMENET_WORKSPACE:-/home/pi/apps/network/homenet}/mihomo:/mihomo-config
+      - ${HOMENET_WORKSPACE:-/home/pi/apps/network/homenet}/mihomo/rules:/mihomo-rules
+      - ${HOMENET_WORKSPACE:-/home/pi/apps/network/homenet}/runtime:/runtime
+      - ${HOMENET_WORKSPACE:-/home/pi/apps/network/homenet}/adguard/conf:/adguard-conf:ro
+      - ${HOMENET_WORKSPACE:-/home/pi/apps/network/homenet}/maintenance/state:/maintenance-state:ro
+      - ${HOMENET_INSTANCE_PATH:-/home/pi/apps/network/homenet/instances/example-openwrt-pi}:/homenet-instance:ro
+      - ${HOMENET_WORKSPACE:-/home/pi/apps/network/homenet}/tools:/tools:ro
+      - ${HOMENET_WORKSPACE:-/home/pi/apps/network/homenet}/schemas:/schemas:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9999/healthz', timeout=3)"]
       interval: 30s

@@ -12,7 +12,7 @@
 Ops 临时规则、用 Mihomo 校验、替换运行配置、reload，并清理 DNS 缓存。失败时保留或
 恢复上一份可用配置。
 
-`/home/pi/network/mihomo/` 只保存下载配置、provider 文件、缓存、Dashboard UI 和
+`/home/pi/apps/network/homenet/mihomo/` 只保存下载配置、provider 文件、缓存、Dashboard UI 和
 Ops 临时规则，不手工维护长期配置。自定义 DNS、代理组和规则分别修改：
 
 - `sub/config-source/common/dns/*.yaml`
@@ -32,12 +32,12 @@ Ops 临时规则写入 `mihomo/rules/ops-routing-*.yaml`；需要永久保留时
 可以从模板开始创建：
 
 ```sh
-install -m 600 /home/pi/network/maintenance/mihomo/mihomo-update.env.example /home/pi/.config/secrets/mihomo-update.env
+install -m 600 /home/pi/apps/network/homenet/maintenance/mihomo/mihomo-update.env.example /home/pi/.config/secrets/mihomo-update.env
 ```
 
 `MIHOMO_UPDATE_ENV=/path/to/file` 可以覆盖默认路径。
 
-状态文件在 `/home/pi/network/maintenance/state/mihomo-config-update/`：
+状态文件在 `/home/pi/apps/network/homenet/maintenance/state/mihomo-config-update/`：
 
 - `config.etag`：最近下载到本地文件的远端 ETag
 - `headers`：最近一次下载响应头
@@ -48,7 +48,7 @@ systemd timer 每 6 小时执行一次检查。脚本按 `config.etag` 发 `If-N
 如果本地文件已经是新内容，但运行中的 Mihomo 还没应用，可以手动执行一次：
 
 ```sh
-bash /home/pi/network/maintenance/mihomo/update-mihomo-config.sh --force
+bash /home/pi/apps/network/homenet/maintenance/mihomo/update-mihomo-config.sh --force
 ```
 
 这只 reload 当前本地配置并清理缓存，不重新下载配置。
@@ -58,10 +58,10 @@ bash /home/pi/network/maintenance/mihomo/update-mihomo-config.sh --force
 仓库备份：
 
 ```text
-/home/pi/network/maintenance/mihomo/update-mihomo-config.sh
-/home/pi/network/maintenance/mihomo/mihomo-update.env.example
-/home/pi/network/maintenance/systemd/mihomo-config-update.service
-/home/pi/network/maintenance/systemd/mihomo-config-update.timer
+/home/pi/apps/network/homenet/maintenance/mihomo/update-mihomo-config.sh
+/home/pi/apps/network/homenet/maintenance/mihomo/mihomo-update.env.example
+/home/pi/apps/network/homenet/maintenance/systemd/mihomo-config-update.service
+/home/pi/apps/network/homenet/maintenance/systemd/mihomo-config-update.timer
 ```
 
 系统运行位置：
@@ -74,8 +74,8 @@ bash /home/pi/network/maintenance/mihomo/update-mihomo-config.sh --force
 从仓库恢复到系统：
 
 ```sh
-sudo install -m 644 /home/pi/network/maintenance/systemd/mihomo-config-update.service /etc/systemd/system/mihomo-config-update.service
-sudo install -m 644 /home/pi/network/maintenance/systemd/mihomo-config-update.timer /etc/systemd/system/mihomo-config-update.timer
+sudo install -m 644 /home/pi/apps/network/homenet/maintenance/systemd/mihomo-config-update.service /etc/systemd/system/mihomo-config-update.service
+sudo install -m 644 /home/pi/apps/network/homenet/maintenance/systemd/mihomo-config-update.timer /etc/systemd/system/mihomo-config-update.timer
 sudo systemctl daemon-reload
 sudo systemctl enable --now mihomo-config-update.timer
 ```

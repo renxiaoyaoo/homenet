@@ -153,7 +153,7 @@ Pi 重装或 Worker 重建时：
 ```sh
 cd ~/.local/share/chezmoi
 files/secrets.sh sync
-cd /home/pi/network/sub
+cd /home/pi/apps/network/homenet/sub
 set -a
 source ~/.config/secrets/zsh.env
 source ~/.config/secrets/cloudflare.env

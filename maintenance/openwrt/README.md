@@ -11,6 +11,7 @@
 - `strict-egress-on.sh`：保留 Pi 的公网 IPv6，阻止普通 LAN 客户端以原生 IPv6、外部 53 或 853 绕开家庭 DNS/代理，并把公网 IPv6 的 80/443/51820 入站限定到 Pi。
 - `strict-egress-off.sh`：显式回滚上述规则；日常恢复优先使用变更前的 `/root/firewall.*.backup`。
 - `wifi-radio1-guard.sh`：主路由 5G radio1 启动失败后的重试。开机 45 秒后才检查；仅在 radio1 未起来时执行 `wifi up radio1`，两次尝试至少间隔 3 分钟，不重启已在线的无线。线上安装位置是 `/root/wifi-radio1-guard.sh`，cron 每分钟运行一次。
+- `wrt-room-backhaul-guard.sh`：房间 AP 无线回程的保守自愈。开机 3 分钟后开始检查 STA 关联和主网关连通性；连续 3 次失败才只重启 `radio1`，两次恢复至少间隔 15 分钟。它只缩短故障恢复时间，不能替代改善摆位或有线回程。
 - `homenet-rescue.sh`：完全断网时的手动逃生开关。`direct` 只撤销 Pi 代理策略、临时 strict-egress 和 Pi DNS 依赖，不修改 WAN、Wi-Fi、LAN 或 DHCP 地址；`normal` 精确恢复切换前的 DHCP/防火墙配置与 watchdog 状态。
 - `presence-report.sh`：OpenWrt / WRT Room presence 上报脚本。线上 `presence-watch` 每 5 秒检查一次，变化稳定约 8 秒后立即上报；cron 每分钟仅作心跳兜底。
 
@@ -65,6 +66,32 @@ iw dev
 ```sh
 crontab -l | grep -v wifi-radio1-guard.sh | crontab -
 rm -f /root/wifi-radio1-guard.sh /tmp/wifi-radio1-guard.log /tmp/wifi-radio1-guard.last /tmp/wifi-radio1-guard.attempt
+/etc/init.d/cron restart
+```
+
+## 房间 AP 回程自愈
+
+安装在 WRT Room：
+
+```sh
+cp wrt-room-backhaul-guard.sh /root/wrt-room-backhaul-guard.sh
+chmod 755 /root/wrt-room-backhaul-guard.sh
+echo '* * * * * /root/wrt-room-backhaul-guard.sh >/tmp/wrt-room-backhaul-guard.log 2>&1' >> /etc/crontabs/root
+/etc/init.d/cron restart
+```
+
+检查：
+
+```sh
+cat /tmp/wrt-room-backhaul-guard.last
+logread | grep wrt-room-backhaul-guard
+```
+
+回滚：
+
+```sh
+sed -i '\|/root/wrt-room-backhaul-guard.sh|d' /etc/crontabs/root
+rm -f /root/wrt-room-backhaul-guard.sh /tmp/wrt-room-backhaul-guard.*
 /etc/init.d/cron restart
 ```
 

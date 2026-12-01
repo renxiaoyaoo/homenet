@@ -2,7 +2,7 @@
 
 这里放树莓派侧透明代理接管脚本。
 
-- `mihomo-gateway.sh`：配置本机 IPv4 TProxy 接管规则
+- `mihomo-gateway.sh`：配置本机 IPv4 TCP REDIRECT 和 UDP TProxy 接管规则
 - `mihomo-tproxy-route.sh`：配置本机 IPv4 TProxy 路由表并清理旧 IPv6 接管规则
 
 配套 service 在 `/home/pi/apps/network/homenet/maintenance/systemd/`。
@@ -11,7 +11,8 @@
 
 树莓派本机只接管已经被 OpenWrt 策略路由送过来的流量：
 
-- IPv4：`PREROUTING -> MIHOMO -> TPROXY 127.0.0.1:7892`
+- IPv4 TCP：`nat PREROUTING -> MIHOMO_TCP -> REDIRECT :7893`
+- IPv4 UDP：`mangle PREROUTING -> MIHOMO -> TPROXY 0.0.0.0:7892`
 - 真实 IPv6 原生直连，不经过旁路 Pi；国外域名由 Mihomo fake-ip 返回 IPv4 后进入现有透明代理
 - 本机 `lo`、私网、组播、链路本地地址直接 RETURN
 - 目标是树莓派本机地址的入站流量直接 RETURN，包括 WireGuard、Caddy、Home Assistant 等本机服务
@@ -55,6 +56,7 @@ sudo systemctl restart mihomo-gateway.service mihomo-tproxy-route.service
 
 ```bash
 sudo iptables -t mangle -S MIHOMO
+sudo iptables -t nat -S MIHOMO_TCP
 ip rule show
 ip route show table 100
 ip -6 rule show
@@ -62,4 +64,4 @@ systemctl status mihomo-gateway.service
 systemctl status mihomo-tproxy-route.service
 ```
 
-正常状态下，IPv4 `MIHOMO` 链保留私网/保留地址/本机地址 RETURN 和 TCP/UDP TPROXY；IPv6 不存在 fwmark table 100 规则，也不存在 `MIHOMO6` 链。
+正常状态下，IPv4 `MIHOMO` 链保留私网/保留地址/本机地址 RETURN、TCP RETURN 和 UDP TPROXY；`MIHOMO_TCP` 链保留相同的排除项和 TCP REDIRECT。IPv6 不存在 fwmark table 100 规则，也不存在 `MIHOMO6` 链。

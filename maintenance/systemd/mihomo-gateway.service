@@ -1,7 +1,8 @@
 [Unit]
 Description=Mihomo Transparent Gateway Rules
-After=docker.service network-online.target
+After=docker.service network-online.target mihomo-tproxy-route.service
 Wants=network-online.target
+Requires=mihomo-tproxy-route.service
 
 [Service]
 Type=oneshot

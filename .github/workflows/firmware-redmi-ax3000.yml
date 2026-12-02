@@ -11,6 +11,7 @@ on:
         options:
           - stable
           - candidate
+          - stable25
 
 permissions:
   contents: read
@@ -34,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           case "${TRACK}" in
-            stable|candidate) source_track="${TRACK}" ;;
+            stable|candidate|stable25) source_track="${TRACK}" ;;
             *) exit 1 ;;
           esac
           echo "SOURCE_TRACK=${source_track}" >> "$GITHUB_ENV"
@@ -75,6 +76,21 @@ jobs:
             ! grep -Fq 'fw_setenv' /tmp/candidate-upgrade-block
             cp ../homenet/firmware/redmi-ax3000/candidate.feeds.conf feeds.conf
           fi
+          if [ "${TRACK}" = stable25 ]; then
+            git apply ../homenet/firmware/redmi-ax3000/patches/0001-home-net-cr8809-stable25-device-support.patch
+            dts=target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq5018-redmi-ax3000-ubootmod.dts
+            common=target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq5018-cr880x.dtsi
+            upgrade=target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh
+            grep -Fq 'reg = <0x00a80000 0x7480000>;' "${dts}"
+            grep -Fq 'nand-ecc-step-size = <512>;' "${common}"
+            grep -Fq 'nand-ecc-strength = <8>;' "${common}"
+            grep -Fq 'qcom,ath11k-fw-memory-mode = <1>;' "${common}"
+            grep -Fq '&tz_region' "${common}"
+            sed -n '/xiaomi,redmi-ax3000-ubootmod)/,/;;/p' "${upgrade}" > /tmp/stable25-upgrade-block
+            grep -Fq 'CI_UBIPART="rootfs"' /tmp/stable25-upgrade-block
+            ! grep -Fq 'fw_setenv' /tmp/stable25-upgrade-block
+            cp ../homenet/firmware/redmi-ax3000/stable25.feeds.conf feeds.conf
+          fi
           ./scripts/feeds update -a
           ./scripts/feeds install -a
           cp "../homenet/firmware/redmi-ax3000/${SOURCE_TRACK}.config" .config
@@ -83,7 +99,7 @@ jobs:
             echo 'usteer was not selected' >&2
             exit 1
           }
-          if [ "${TRACK}" = candidate ]; then
+          if [ "${TRACK}" = candidate ] || [ "${TRACK}" = stable25 ]; then
             grep -qx 'CONFIG_TARGET_qualcommax_ipq50xx_DEVICE_xiaomi_redmi-ax3000-ubootmod=y' .config || {
               echo 'xiaomi_redmi-ax3000-ubootmod target was not selected' >&2
               exit 1
@@ -111,6 +127,13 @@ jobs:
             if grep -Eq '^CONFIG_(PACKAGE_nss-tools-dwmac|PACKAGE_MAC80211_NSS_SUPPORT|ATH11K_NSS_SUPPORT)=y' .config; then
               echo 'NSS acceleration must stay disabled on the room AP candidate' >&2
               exit 1
+            fi
+            if [ "${TRACK}" = stable25 ]; then
+              grep -qx 'CONFIG_PACKAGE_luci-light=y' .config || { echo 'luci-light was not selected' >&2; exit 1; }
+              grep -qx 'CONFIG_PACKAGE_luci-proto-relay=y' .config || { echo 'luci-proto-relay was not selected' >&2; exit 1; }
+              grep -qx 'CONFIG_PACKAGE_zram-swap=y' .config || { echo 'zram-swap was not selected' >&2; exit 1; }
+              if grep -qx 'CONFIG_PACKAGE_ppp=y' .config; then echo 'ppp must stay trimmed on stable25' >&2; exit 1; fi
+              if grep -qx 'CONFIG_PACKAGE_e2fsprogs=y' .config; then echo 'e2fsprogs must stay trimmed on stable25' >&2; exit 1; fi
             fi
           else
             grep -qx 'CONFIG_TARGET_DEVICE_ipq50xx_arm_DEVICE_redmi_ax3000=y' .config || {
@@ -147,7 +170,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ "${TRACK}" = candidate ]; then
+          if [ "${TRACK}" = candidate ] || [ "${TRACK}" = stable25 ]; then
             target="openwrt/bin/targets/qualcommax/ipq50xx"
             pattern='*xiaomi_redmi-ax3000-ubootmod*'
           else
@@ -158,15 +181,29 @@ jobs:
           test -n "${manifest}"
           grep -q '^usteer ' "${manifest}"
           mkdir -p artifact
-          if [ "${TRACK}" = candidate ]; then
+          if [ "${TRACK}" = candidate ] || [ "${TRACK}" = stable25 ]; then
             initramfs="$(find "${target}" -type f -name "${pattern}initramfs-uImage.itb" -print -quit)"
             sysupgrade="$(find "${target}" -type f -name "${pattern}sysupgrade.bin" -print -quit)"
             factory="$(find "${target}" -type f -name "${pattern}factory.ubi" -print -quit)"
             test -n "${initramfs}" && test -n "${sysupgrade}" && test -n "${factory}"
             grep -q '^wpad-mbedtls ' "${manifest}"
             ! grep -q '^wpad-basic-mbedtls ' "${manifest}"
-            ! grep -Eq '^(nss-tools-dwmac|kmod-qca-nss)' "${manifest}"
+            if [ "${TRACK}" = candidate ]; then
+              ! grep -Eq '^(nss-tools-dwmac|kmod-qca-nss)' "${manifest}"
+            else
+              grep -q '^kmod-qca-nss-dp ' "${manifest}"
+              grep -q '^usteer ' "${manifest}"
+              grep -q '^watchcat ' "${manifest}"
+              grep -q '^relayd ' "${manifest}"
+              grep -q '^luci-proto-relay ' "${manifest}"
+              ! grep -Eq '^(ppp|ppp-mod-pppoe|e2fsprogs|kmod-qca-nss-ecm) ' "${manifest}"
+            fi
             cp "${manifest}" "${initramfs}" "${sysupgrade}" "${factory}" artifact/
+            if [ "${TRACK}" = stable25 ]; then
+              mkdir -p artifact/packages-feed
+              cp -r openwrt/bin/packages artifact/packages-feed/
+              cp -r "${target}/packages" artifact/packages-feed/target-packages
+            fi
           else
             image="$(find "${target}" -type f -name "${pattern}factory.ubi" -print -quit)"
             test -n "${image}"
@@ -180,6 +217,10 @@ jobs:
           if [ "${TRACK}" = candidate ]; then
             cp homenet/firmware/redmi-ax3000/patches/0001-home-net-cr8809-single-rootfs.patch artifact/
             cp homenet/firmware/redmi-ax3000/candidate.feeds.conf artifact/
+          fi
+          if [ "${TRACK}" = stable25 ]; then
+            cp homenet/firmware/redmi-ax3000/patches/0001-home-net-cr8809-stable25-device-support.patch artifact/
+            cp homenet/firmware/redmi-ax3000/stable25.feeds.conf artifact/
           fi
           (
             cd artifact

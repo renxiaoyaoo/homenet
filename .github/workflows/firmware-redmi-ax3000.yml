@@ -39,7 +39,7 @@ jobs:
             *) exit 1 ;;
           esac
           echo "SOURCE_TRACK=${source_track}" >> "$GITHUB_ENV"
-          cat "homenet/firmware/redmi-ax3000/${source_track}.env" >> "$GITHUB_ENV"
+          grep -v -e "^#" -e "^$" "homenet/firmware/redmi-ax3000/${source_track}.env" >> "$GITHUB_ENV"
 
       - name: Checkout pinned upstream
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

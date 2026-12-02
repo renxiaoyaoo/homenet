@@ -59,3 +59,38 @@ deployed unit it is not available, so the candidate stays blocked until its
 factory UBI, manifest, device tree, UBI volumes, package set, and checksum have
 all passed offline inspection. Flashing is a separate manual action; the build
 workflow never changes a router.
+
+## Stable25 Track
+
+The stable25 track builds the same CR880x device on the official OpenWrt
+25.12.6 stable release (openwrt/openwrt, tag `v25.12.6`, commit
+`64900e756efa667774214f9c6b17c113222e01f7`) instead of a main snapshot.
+Neither the official 25.12.6 nor the ImmortalWrt 25.12.2 device lists
+include this model, so HomeNet carries the device support as one patch
+(`patches/0001-home-net-cr8809-stable25-device-support.patch`): DTS with
+the deployed single-rootfs layout, image recipe, ipq-wifi board data,
+base-files, and `platform.sh` without slot-flag writes. Because main and
+25.12 diverged, the patch adapts two areas instead of copying them: the
+Ethernet datapath uses 25.12's ESS dp1/dp2 form (modelled on the
+same-SoC mr3000d-ci/ax6000 boards, MACs still read from ART), and the
+QCN6122 wifi nodes keep 25.12's reserved-memory layout with the 256 MiB
+ath11k profile expressed as the DT property
+`qcom,ath11k-fw-memory-mode = <1>`. NSS offload stays out;
+`kmod-qca-nss-dp` is present as the ESS datapath driver, not offload.
+
+The point of the stable base is package longevity: `stable25.feeds.conf`
+is the official v25.12.6 release feed set (byte-identical to the tag's
+`feeds.conf.default`), and the workflow archives the build's complete
+packages output (`packages-feed/` in the artifact) so this build's
+packages can later be served from a local repository on the Pi. Gateway
+defaults the room AP does not need (ppp/pppoe, e2fsprogs, USB host) are
+trimmed in `stable25.config` and asserted absent from the manifest.
+
+Status: first CI run is a proof run. It must show the upstream pin
+assertion, a clean patch apply, all selected packages surviving
+defconfig (including the feed packages usteer, watchcat, luci-light,
+luci-proto-relay), a successful kernel+DTB compile for this device, and
+the factory UBI matching the recorded rootfs offset/size. Until those
+pass and the artifact clears the same offline inspection as the
+candidate, this track is not flashable; flashing remains a separate
+manual action under the existing flash-prep checklist.

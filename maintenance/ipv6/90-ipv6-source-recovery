@@ -1,0 +1,18 @@
+#!/bin/sh
+# NetworkManager dispatcher: run the IPv6 source recovery reconcile when the
+# watched interface's addresses or routes may have changed. NM has no
+# dedicated address-change event; dhcp6-change covers DHCPv6 changes and
+# connectivity-change covers reachability transitions. The systemd timer is
+# the missed-event backstop. Install at:
+#   /etc/NetworkManager/dispatcher.d/90-ipv6-source-recovery (0755, root:root)
+# DRAFT — see PLAN.md in this folder.
+IFACE="${IPV6_RECOVERY_IFACE:-eth0}"
+SCRIPT="/home/pi/apps/network/homenet/maintenance/ipv6/ipv6-source-recovery.sh"
+
+[ "$1" = "$IFACE" ] || exit 0
+case "$2" in
+    up|dhcp6-change|connectivity-change)
+        [ -x "$SCRIPT" ] && exec "$SCRIPT"
+        ;;
+esac
+exit 0

@@ -1,0 +1,149 @@
+#!/bin/sh
+# Fixture tests for maintenance/ipv6/ipv6-source-recovery.sh.
+# Uses fake `ip` / `ping` commands on PATH; never touches the real machine.
+# Fixture addresses use only the documentation prefix 2001:db8::/32.
+# DRAFT — see PLAN.md in this folder.
+set -u
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# Resolve the script under test and the code files case 6 scans.
+if [ -f "$SCRIPT_DIR/../maintenance/ipv6/ipv6-source-recovery.sh" ]; then
+    # Repo layout (tests/ -> maintenance/ipv6/ + maintenance/systemd/).
+    SCRIPT="$SCRIPT_DIR/../maintenance/ipv6/ipv6-source-recovery.sh"
+    CODE_FILES="$SCRIPT_DIR/../maintenance/ipv6/ipv6-source-recovery.sh \
+$SCRIPT_DIR/../maintenance/ipv6/90-ipv6-source-recovery \
+$SCRIPT_DIR/../maintenance/systemd/ipv6-source-recovery.service \
+$SCRIPT_DIR/../maintenance/systemd/ipv6-source-recovery.timer"
+elif [ -f "$SCRIPT_DIR/ipv6-source-recovery.sh" ]; then
+    # Draft layout: everything in this one folder.
+    SCRIPT="$SCRIPT_DIR/ipv6-source-recovery.sh"
+    CODE_FILES="$SCRIPT_DIR/ipv6-source-recovery.sh \
+$SCRIPT_DIR/90-ipv6-source-recovery \
+$SCRIPT_DIR/ipv6-source-recovery.service \
+$SCRIPT_DIR/ipv6-source-recovery.timer"
+else
+    echo "script under test not found" >&2; exit 1
+fi
+
+PASS=0; FAIL=0
+ok()   { PASS=$((PASS+1)); printf 'ok   %s\n' "$1"; }
+bad()  { FAIL=$((FAIL+1)); printf 'FAIL %s\n' "$1"; }
+
+# --- fixture harness: fake ip/ping driven by files in $FIXDIR ---
+setup_fixture() {
+    FIXDIR="$(mktemp -d)"
+    mkdir -p "$FIXDIR/bin" "$FIXDIR/state"
+    # addresses file: "<addr> <preferred|deprecated>" per line
+    # reachable file: one reachable <addr> per line
+    # pins file: one pinned <src> per line (default-route src pins)
+    cat > "$FIXDIR/bin/ip" <<'EOF'
+#!/bin/sh
+# Fake ip: reads $FIXTURE_DIR/addresses, $FIXTURE_DIR/pins; logs mutations.
+case "$*" in
+  *"-6 -o addr show"*)
+    while read -r addr state; do
+      [ -n "$addr" ] || continue
+      if [ "$state" = "deprecated" ]; then flag="deprecated"; else flag=""; fi
+      printf '2: eth0 inet6 %s/64 scope global dynamic %s valid_lft 7200sec preferred_lft 3600sec\n' "$addr" "$flag"
+    done < "$FIXTURE_DIR/addresses"
+    ;;
+  *"-6 route show default"*)
+    while read -r src; do
+      [ -n "$src" ] || continue
+      printf 'default via 2001:db8::1 dev eth0 proto ra metric 1024 src %s\n' "$src"
+    done < "$FIXTURE_DIR/pins"
+    ;;
+  *"-6 addr change"*)
+    echo "mutation: $*" >> "$FIXTURE_DIR/mutations.log"
+    ;;
+  *"-6 route del"*)
+    echo "mutation: $*" >> "$FIXTURE_DIR/mutations.log"
+    ;;
+esac
+EOF
+    cat > "$FIXDIR/bin/ping" <<'EOF'
+#!/bin/sh
+# Fake ping: succeeds iff the -I address is listed in $FIXTURE_DIR/reachable.
+addr=""
+prev=""
+for a in "$@"; do
+  [ "$prev" = "-I" ] && addr="$a"
+  prev="$a"
+done
+grep -qx "$addr" "$FIXTURE_DIR/reachable" 2>/dev/null
+EOF
+    chmod 755 "$FIXDIR/bin/ip" "$FIXDIR/bin/ping"
+    : > "$FIXDIR/mutations.log"
+}
+
+run_script() {
+    FIXTURE_DIR="$FIXDIR" PATH="$FIXDIR/bin:$PATH" \
+    IPV6_RECOVERY_IFACE=eth0 \
+    IPV6_RECOVERY_STATE_DIR="$FIXDIR/state" \
+    IPV6_RECOVERY_PROBE_TARGETS="2001:db8::53 2001:db8::54" \
+    sh "$SCRIPT" 2>"$FIXDIR/stderr.log"
+}
+
+teardown_fixture() { rm -rf "$FIXDIR"; }
+
+# 1. Old+new coexist, old unreachable, new reachable: old deprecated, pin cleared.
+setup_fixture
+printf '2001:db8::a preferred\n2001:db8::b preferred\n' > "$FIXDIR/addresses"
+printf '2001:db8::b\n' > "$FIXDIR/reachable"
+printf '2001:db8::a\n' > "$FIXDIR/pins"
+run_script
+grep -q "addr change 2001:db8::a" "$FIXDIR/mutations.log" && ok "1 deprecates unreachable old address" || bad "1 deprecates unreachable old address"
+grep -q "route del default via 2001:db8::1 dev eth0 src 2001:db8::a" "$FIXDIR/mutations.log" && ok "1 clears stale src pin" || bad "1 clears stale src pin"
+grep -q "2001:db8::b" "$FIXDIR/state/ipv6-source-recovery.state" 2>/dev/null && ok "1 records chosen reachable address" || bad "1 records chosen reachable address"
+teardown_fixture
+
+# 2. Only one address, probe fails: nothing mutated.
+setup_fixture
+printf '2001:db8::a preferred\n' > "$FIXDIR/addresses"
+: > "$FIXDIR/reachable"; : > "$FIXDIR/pins"
+run_script
+[ ! -s "$FIXDIR/mutations.log" ] && ok "2 probe failure leaves only address untouched" || bad "2 probe failure leaves only address untouched"
+teardown_fixture
+
+# 3. Repeated run is idempotent: second run mutates nothing.
+setup_fixture
+printf '2001:db8::a preferred\n2001:db8::b preferred\n' > "$FIXDIR/addresses"
+printf '2001:db8::b\n' > "$FIXDIR/reachable"
+printf '2001:db8::a\n' > "$FIXDIR/pins"
+run_script
+# Simulate the applied state: old is now deprecated, pin gone.
+printf '2001:db8::a deprecated\n2001:db8::b preferred\n' > "$FIXDIR/addresses"
+: > "$FIXDIR/pins"
+: > "$FIXDIR/mutations.log"
+run_script
+[ ! -s "$FIXDIR/mutations.log" ] && ok "3 second run is a no-op" || bad "3 second run is a no-op"
+teardown_fixture
+
+# 4. All probes fail with two addresses: nothing mutated.
+setup_fixture
+printf '2001:db8::a preferred\n2001:db8::b preferred\n' > "$FIXDIR/addresses"
+: > "$FIXDIR/reachable"; : > "$FIXDIR/pins"
+run_script
+[ ! -s "$FIXDIR/mutations.log" ] && ok "4 all-probes-fail changes nothing" || bad "4 all-probes-fail changes nothing"
+teardown_fixture
+
+# 5. No global addresses at all: exits 0, nothing mutated.
+setup_fixture
+: > "$FIXDIR/addresses"; : > "$FIXDIR/reachable"; : > "$FIXDIR/pins"
+run_script
+rc=$?
+[ "$rc" = "0" ] && [ ! -s "$FIXDIR/mutations.log" ] && ok "5 no addresses is a clean no-op" || bad "5 no addresses is a clean no-op"
+teardown_fixture
+
+# 6. No real prefix / ordinal / fixed global address in code or unit files.
+# (Scoped to code/config only: the README/PLAN prose may mention '@2' as
+# something to remove, and this test file itself spells the pattern out.)
+# shellcheck disable=SC2086
+if grep -E '2408:|bb1[45]:|::3e2|@2|ipv6reg' $CODE_FILES >/dev/null 2>&1; then
+  bad "6 code/unit files contain a real prefix, ordinal, or fixed global address"
+else
+  ok "6 code/unit files contain no real prefix, ordinal, or fixed global address"
+fi
+
+printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+[ "$FAIL" = "0" ]

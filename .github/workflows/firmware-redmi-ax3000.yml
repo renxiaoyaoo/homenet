@@ -212,7 +212,7 @@ jobs:
             target="openwrt/bin/targets/qualcommax/ipq50xx"
             pattern='*xiaomi_redmi-ax3000-ubootmod*'
           elif [ "${TRACK}" = arm32 ]; then
-            target="openwrt/bin/targets/qualcommax/ipq50xx_arm"
+            target="openwrt/bin/targets/qualcommax/ipq50xx-arm"
             pattern='*xiaomi_redmi-ax3000-ubootmod*'
           else
             target="openwrt/bin/targets/ipq50xx/arm"

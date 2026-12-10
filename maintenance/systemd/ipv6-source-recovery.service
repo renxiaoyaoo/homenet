@@ -6,4 +6,4 @@ After=network-online.target
 [Service]
 Type=oneshot
 User=root
-ExecStart=/home/pi/apps/network/homenet/maintenance/ipv6/ipv6-source-recovery.sh
+ExecStart=/usr/local/sbin/ipv6-source-recovery.sh

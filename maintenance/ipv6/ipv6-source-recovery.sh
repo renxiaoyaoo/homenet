@@ -12,8 +12,6 @@
 # a short-interval systemd timer as a missed-event backstop. Idempotent:
 # re-running with unchanged state performs no mutation.
 #
-# DRAFT — not yet placed in the homenet repository. See PLAN.md in this folder.
-#
 # Configuration (environment or /etc/homenet/ipv6-source-recovery.conf):
 #   IPV6_RECOVERY_IFACE          interface to watch (default: eth0)
 #   IPV6_RECOVERY_PROBE_TARGETS  space-separated probe destinations
@@ -22,18 +20,21 @@
 #   IPV6_RECOVERY_IP_CMD / _PING_CMD: command overrides (used by tests)
 set -eu
 
+# The config file is sourced BEFORE deriving runtime variables, so
+# file-based IPV6_RECOVERY_* overrides take effect. The path itself can
+# be overridden for tests via IPV6_RECOVERY_CONFIG_FILE.
+CONFIG_FILE="${IPV6_RECOVERY_CONFIG_FILE:-/etc/homenet/ipv6-source-recovery.conf}"
+if [ -r "$CONFIG_FILE" ]; then
+    # shellcheck disable=SC1090
+    . "$CONFIG_FILE"
+fi
+
 IFACE="${IPV6_RECOVERY_IFACE:-eth0}"
 STATE_DIR="${IPV6_RECOVERY_STATE_DIR:-/var/lib/homenet}"
 STATE_FILE="$STATE_DIR/ipv6-source-recovery.state"
 PROBE_TARGETS="${IPV6_RECOVERY_PROBE_TARGETS:-2001:4860:4860::8888 2606:4700:4700::1111}"
 IP_CMD="${IPV6_RECOVERY_IP_CMD:-ip}"
 PING_CMD="${IPV6_RECOVERY_PING_CMD:-ping}"
-
-CONFIG_FILE="/etc/homenet/ipv6-source-recovery.conf"
-if [ -r "$CONFIG_FILE" ]; then
-    # shellcheck disable=SC1090
-    . "$CONFIG_FILE"
-fi
 
 log() {
     level="$1"; shift
@@ -80,28 +81,26 @@ list_src_pins() {
         }'
 }
 
-# delete_src_pin <src>: remove default routes pinned to <src> on $IFACE.
+# delete_src_pin <src>: replace default routes pinned to <src> with the
+# same route minus the src pin, preserving all other attributes (via, dev,
+# proto, metric, ...). Deleting the route would drop the default route
+# entirely; replacing keeps the route and only clears the stale pin.
 delete_src_pin() {
     stale="$1"
-    gw="$($IP_CMD -6 route show default dev "$IFACE" 2>/dev/null | awk -v src="$stale" '
-        {
-            has_src = 0; gw = ""
-            for (i = 1; i <= NF; i++) {
-                if ($i == "via") gw = $(i+1)
-                if ($i == "src" && $(i+1) == src) has_src = 1
-            }
-            if (has_src && gw != "") print gw
-        }' | sort -u)"
-    if [ -z "$gw" ]; then
-        log WARN "no gateway found for stale src pin $stale; leaving route untouched"
-        return 0
-    fi
-    for g in $gw; do
-        if $IP_CMD -6 route del default via "$g" dev "$IFACE" src "$stale" 2>/dev/null; then
-            log INFO "removed stale default-route src pin $stale via $g"
-        else
-            log WARN "could not remove src pin $stale via $g; deprecation still applies"
-        fi
+    $IP_CMD -6 route show default dev "$IFACE" 2>/dev/null | while read -r line; do
+        case "$line" in
+            *" src $stale"*)
+                # Strip the src pin (middle or end of line), keep the rest.
+                stripped=$(printf '%s' "$line" | sed -e "s/ src $stale / /g" -e "s/ src $stale\$//" -e 's/  */ /g')
+                if [ -n "$stripped" ] && [ "$stripped" != "$line" ]; then
+                    if $IP_CMD -6 route replace $stripped 2>/dev/null; then
+                        log INFO "replaced stale default-route src pin $stale (kept route: $stripped)"
+                    else
+                        log WARN "could not replace src pin $stale; deprecation still applies"
+                    fi
+                fi
+                ;;
+        esac
     done
 }
 

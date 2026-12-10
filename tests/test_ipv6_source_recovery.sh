@@ -2,7 +2,6 @@
 # Fixture tests for maintenance/ipv6/ipv6-source-recovery.sh.
 # Uses fake `ip` / `ping` commands on PATH; never touches the real machine.
 # Fixture addresses use only the documentation prefix 2001:db8::/32.
-# DRAFT — see PLAN.md in this folder.
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -56,6 +55,9 @@ case "$*" in
   *"-6 addr change"*)
     echo "mutation: $*" >> "$FIXTURE_DIR/mutations.log"
     ;;
+  *"-6 route replace"*)
+    echo "mutation: $*" >> "$FIXTURE_DIR/mutations.log"
+    ;;
   *"-6 route del"*)
     echo "mutation: $*" >> "$FIXTURE_DIR/mutations.log"
     ;;
@@ -84,6 +86,16 @@ run_script() {
     sh "$SCRIPT" 2>"$FIXDIR/stderr.log"
 }
 
+# run_script_with_config <config-file>: like run_script but WITHOUT the
+# IPV6_RECOVERY_STATE_DIR env override, so the config file's value is used.
+run_script_with_config() {
+    FIXTURE_DIR="$FIXDIR" PATH="$FIXDIR/bin:$PATH" \
+    IPV6_RECOVERY_IFACE=eth0 \
+    IPV6_RECOVERY_PROBE_TARGETS="2001:db8::53 2001:db8::54" \
+    IPV6_RECOVERY_CONFIG_FILE="$1" \
+    sh "$SCRIPT" 2>"$FIXDIR/stderr.log"
+}
+
 teardown_fixture() { rm -rf "$FIXDIR"; }
 
 # 1. Old+new coexist, old unreachable, new reachable: old deprecated, pin cleared.
@@ -93,7 +105,8 @@ printf '2001:db8::b\n' > "$FIXDIR/reachable"
 printf '2001:db8::a\n' > "$FIXDIR/pins"
 run_script
 grep -q "addr change 2001:db8::a" "$FIXDIR/mutations.log" && ok "1 deprecates unreachable old address" || bad "1 deprecates unreachable old address"
-grep -q "route del default via 2001:db8::1 dev eth0 src 2001:db8::a" "$FIXDIR/mutations.log" && ok "1 clears stale src pin" || bad "1 clears stale src pin"
+grep -q "route replace default via 2001:db8::1 dev eth0 proto ra metric 1024" "$FIXDIR/mutations.log" && ok "1 replaces stale src pin (route kept, src removed)" || bad "1 replaces stale src pin (route kept, src removed)"
+if grep -q "route del" "$FIXDIR/mutations.log"; then bad "1 must not delete the default route"; else ok "1 does not delete the default route"; fi
 grep -q "2001:db8::b" "$FIXDIR/state/ipv6-source-recovery.state" 2>/dev/null && ok "1 records chosen reachable address" || bad "1 records chosen reachable address"
 teardown_fixture
 
@@ -144,6 +157,28 @@ if grep -E '2408:|bb1[45]:|::3e2|@2|ipv6reg' $CODE_FILES >/dev/null 2>&1; then
 else
   ok "6 code/unit files contain no real prefix, ordinal, or fixed global address"
 fi
+
+# 7. Config file overrides take effect: a config that sets STATE_DIR must
+# move the state file there (proves the file is sourced before variables
+# are derived, not after).
+setup_fixture
+printf '2001:db8::a preferred\n2001:db8::b preferred\n' > "$FIXDIR/addresses"
+printf '2001:db8::b\n' > "$FIXDIR/reachable"
+: > "$FIXDIR/pins"
+mkdir -p "$FIXDIR/cfgstate"
+printf 'IPV6_RECOVERY_STATE_DIR=%s\n' "$FIXDIR/cfgstate" > "$FIXDIR/recovery.conf"
+run_script_with_config "$FIXDIR/recovery.conf"
+if [ -f "$FIXDIR/cfgstate/ipv6-source-recovery.state" ] && grep -q "2001:db8::b" "$FIXDIR/cfgstate/ipv6-source-recovery.state"; then
+  ok "7 config file STATE_DIR override takes effect"
+else
+  bad "7 config file STATE_DIR override takes effect"
+fi
+if [ -f "$FIXDIR/state/ipv6-source-recovery.state" ]; then
+  bad "7 config override must not also write the default state dir"
+else
+  ok "7 config override does not write the default state dir"
+fi
+teardown_fixture
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" = "0" ]

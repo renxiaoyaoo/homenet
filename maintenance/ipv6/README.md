@@ -24,8 +24,8 @@ ISP 不定期轮换 IPv6 前缀时，旧前缀地址在 Pi 上可能仍是 prefe
 
 ```sh
 # 1. 复制脚本与 dispatcher，设权限
-cp maintenance/ipv6/ipv6-source-recovery.sh /home/pi/apps/network/homenet/maintenance/ipv6/
-chmod 755 /home/pi/apps/network/homenet/maintenance/ipv6/ipv6-source-recovery.sh
+cp maintenance/ipv6/ipv6-source-recovery.sh /usr/local/sbin/
+chmod 755 /usr/local/sbin/ipv6-source-recovery.sh
 cp maintenance/ipv6/90-ipv6-source-recovery /etc/NetworkManager/dispatcher.d/
 chmod 755 /etc/NetworkManager/dispatcher.d/90-ipv6-source-recovery
 

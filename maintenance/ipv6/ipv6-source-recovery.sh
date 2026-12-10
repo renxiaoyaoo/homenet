@@ -46,15 +46,21 @@ log() {
 }
 
 # list_candidates: print one "<address> <preferred|deprecated>" line per
-# current global address on $IFACE. No ordering assumption: the kernel's
-# listing order is not an address index and is never used as one.
+# current globally routable unicast address on $IFACE. No ordering
+# assumption: the kernel's listing order is not an address index and is
+# never used as one. Only 2000::/3 (first hex digit 2 or 3) qualifies:
+# Linux reports unique-local addresses (fc00::/7) as scope global too,
+# but a preferred ULA would fail the external probes and be wrongly
+# deprecated, breaking LAN-only IPv6 traffic.
 list_candidates() {
     $IP_CMD -6 -o addr show dev "$IFACE" scope global 2>/dev/null | awk '
         $4 ~ /:/ {
             addr = $4
             sub(/\/[0-9]+$/, "", addr)
-            state = ($0 ~ /deprecated/) ? "deprecated" : "preferred"
-            print addr " " state
+            if (addr ~ /^[23]/) {
+                state = ($0 ~ /deprecated/) ? "deprecated" : "preferred"
+                print addr " " state
+            }
         }'
 }
 

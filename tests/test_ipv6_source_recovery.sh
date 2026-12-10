@@ -180,5 +180,18 @@ else
 fi
 teardown_fixture
 
+# 8. Unique-local address is never a candidate: a preferred ULA (fd00::/7)
+# is scope global on Linux, but it is not an Internet source. With a
+# reachable public address present, the ULA must not be deprecated (it
+# would fail the external probes) and must not become the recorded source.
+setup_fixture
+printf '2001:db8::b preferred\nfd00::1 preferred\n' > "$FIXDIR/addresses"
+printf '2001:db8::b\n' > "$FIXDIR/reachable"
+: > "$FIXDIR/pins"
+run_script
+if grep -q "fd00::1" "$FIXDIR/mutations.log"; then bad "8 ULA must not be deprecated"; else ok "8 ULA is not deprecated"; fi
+grep -q "2001:db8::b" "$FIXDIR/state/ipv6-source-recovery.state" 2>/dev/null && ok "8 public address is recorded as source" || bad "8 public address is recorded as source"
+teardown_fixture
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" = "0" ]

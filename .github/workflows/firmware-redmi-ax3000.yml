@@ -11,6 +11,7 @@ on:
         options:
           - stable
           - candidate
+          - arm32
 
 permissions:
   contents: read
@@ -34,11 +35,11 @@ jobs:
         run: |
           set -euo pipefail
           case "${TRACK}" in
-            stable|candidate) source_track="${TRACK}" ;;
+            stable|candidate|arm32) source_track="${TRACK}" ;;
             *) exit 1 ;;
           esac
           echo "SOURCE_TRACK=${source_track}" >> "$GITHUB_ENV"
-          cat "homenet/firmware/redmi-ax3000/${source_track}.env" >> "$GITHUB_ENV"
+          grep -v -e "^#" -e "^$" "homenet/firmware/redmi-ax3000/${source_track}.env" >> "$GITHUB_ENV"
 
       - name: Checkout pinned upstream
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -75,6 +76,21 @@ jobs:
             ! grep -Fq 'fw_setenv' /tmp/candidate-upgrade-block
             cp ../homenet/firmware/redmi-ax3000/candidate.feeds.conf feeds.conf
           fi
+          if [ "${TRACK}" = arm32 ]; then
+            git apply ../homenet/firmware/redmi-ax3000/patches/0001-home-net-cr8809-arm32-device-support.patch
+            dts=target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq5018-redmi-ax3000-ubootmod.dts
+            common=target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq5018-cr880x.dtsi
+            upgrade=target/linux/qualcommax/ipq50xx-arm/base-files/lib/upgrade/platform.sh
+            grep -Fq 'reg = <0x00a80000 0x7480000>;' "${dts}"
+            grep -Fq 'nand-ecc-step-size = <512>;' "${common}"
+            grep -Fq 'nand-ecc-strength = <8>;' "${common}"
+            grep -Fq 'qcom,ath11k-fw-memory-mode = <1>;' "${common}"
+            grep -Fq '&tz_region' "${common}"
+            sed -n '/xiaomi,redmi-ax3000-ubootmod)/,/;;/p' "${upgrade}" > /tmp/arm32-upgrade-block
+            grep -Fq 'CI_UBIPART="rootfs"' /tmp/arm32-upgrade-block
+            ! grep -Fq 'fw_setenv' /tmp/arm32-upgrade-block
+            cp ../homenet/firmware/redmi-ax3000/arm32.feeds.conf feeds.conf
+          fi
           ./scripts/feeds update -a
           ./scripts/feeds install -a
           cp "../homenet/firmware/redmi-ax3000/${SOURCE_TRACK}.config" .config
@@ -110,6 +126,51 @@ jobs:
             fi
             if grep -Eq '^CONFIG_(PACKAGE_nss-tools-dwmac|PACKAGE_MAC80211_NSS_SUPPORT|ATH11K_NSS_SUPPORT)=y' .config; then
               echo 'NSS acceleration must stay disabled on the room AP candidate' >&2
+              exit 1
+            fi
+          elif [ "${TRACK}" = arm32 ]; then
+            grep -qx 'CONFIG_TARGET_qualcommax_ipq50xx_arm_DEVICE_xiaomi_redmi-ax3000-ubootmod=y' .config || {
+              echo 'xiaomi_redmi-ax3000-ubootmod target was not selected' >&2
+              exit 1
+            }
+            grep -qx 'CONFIG_TARGET_ROOTFS_INITRAMFS=y' .config || {
+              echo 'arm32 initramfs was not selected' >&2
+              exit 1
+            }
+            grep -qx 'CONFIG_PACKAGE_wpad-mbedtls=y' .config || {
+              echo 'wpad-mbedtls was not selected' >&2
+              exit 1
+            }
+            grep -qx 'CONFIG_PACKAGE_relayd=y' .config || {
+              echo 'relayd was not selected' >&2
+              exit 1
+            }
+            grep -qx 'CONFIG_PACKAGE_watchcat=y' .config || {
+              echo 'watchcat was not selected' >&2
+              exit 1
+            }
+            if grep -qx 'CONFIG_PACKAGE_wpad-basic-mbedtls=y' .config; then
+              echo 'wpad-basic-mbedtls must not be selected' >&2
+              exit 1
+            fi
+            grep -qx 'CONFIG_PACKAGE_luci-light=y' .config || {
+              echo 'luci-light was not selected' >&2
+              exit 1
+            }
+            grep -qx 'CONFIG_PACKAGE_luci-proto-relay=y' .config || {
+              echo 'luci-proto-relay was not selected' >&2
+              exit 1
+            }
+            grep -qx 'CONFIG_PACKAGE_zram-swap=y' .config || {
+              echo 'zram-swap was not selected' >&2
+              exit 1
+            }
+            if grep -qx 'CONFIG_PACKAGE_ppp=y' .config; then
+              echo 'ppp must stay trimmed on arm32' >&2
+              exit 1
+            fi
+            if grep -qx 'CONFIG_PACKAGE_e2fsprogs=y' .config; then
+              echo 'e2fsprogs must stay trimmed on arm32' >&2
               exit 1
             fi
           else
@@ -150,6 +211,9 @@ jobs:
           if [ "${TRACK}" = candidate ]; then
             target="openwrt/bin/targets/qualcommax/ipq50xx"
             pattern='*xiaomi_redmi-ax3000-ubootmod*'
+          elif [ "${TRACK}" = arm32 ]; then
+            target="openwrt/bin/targets/qualcommax/ipq50xx-arm"
+            pattern='*xiaomi_redmi-ax3000-ubootmod*'
           else
             target="openwrt/bin/targets/ipq50xx/arm"
             pattern='*redmi_ax3000*'
@@ -158,14 +222,16 @@ jobs:
           test -n "${manifest}"
           grep -q '^usteer ' "${manifest}"
           mkdir -p artifact
-          if [ "${TRACK}" = candidate ]; then
+          if [ "${TRACK}" = candidate ] || [ "${TRACK}" = arm32 ]; then
             initramfs="$(find "${target}" -type f -name "${pattern}initramfs-uImage.itb" -print -quit)"
             sysupgrade="$(find "${target}" -type f -name "${pattern}sysupgrade.bin" -print -quit)"
             factory="$(find "${target}" -type f -name "${pattern}factory.ubi" -print -quit)"
             test -n "${initramfs}" && test -n "${sysupgrade}" && test -n "${factory}"
             grep -q '^wpad-mbedtls ' "${manifest}"
             ! grep -q '^wpad-basic-mbedtls ' "${manifest}"
-            ! grep -Eq '^(nss-tools-dwmac|kmod-qca-nss)' "${manifest}"
+            if [ "${TRACK}" = candidate ]; then
+              ! grep -Eq '^(nss-tools-dwmac|kmod-qca-nss)' "${manifest}"
+            fi
             cp "${manifest}" "${initramfs}" "${sysupgrade}" "${factory}" artifact/
           else
             image="$(find "${target}" -type f -name "${pattern}factory.ubi" -print -quit)"
@@ -180,6 +246,9 @@ jobs:
           if [ "${TRACK}" = candidate ]; then
             cp homenet/firmware/redmi-ax3000/patches/0001-home-net-cr8809-single-rootfs.patch artifact/
             cp homenet/firmware/redmi-ax3000/candidate.feeds.conf artifact/
+          elif [ "${TRACK}" = arm32 ]; then
+            cp homenet/firmware/redmi-ax3000/patches/0001-home-net-cr8809-arm32-device-support.patch artifact/
+            cp homenet/firmware/redmi-ax3000/arm32.feeds.conf artifact/
           fi
           (
             cd artifact

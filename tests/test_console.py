@@ -7,6 +7,113 @@ from apps.ops import app
 
 
 class ConsoleDiagnosticsTest(unittest.TestCase):
+    def device_result(self, devices, output, details=None):
+        with (
+            patch.object(app, "instance_device_details", return_value=details or {}),
+            patch.object(app, "run_text_command", AsyncMock(return_value=output)),
+        ):
+            return asyncio.run(app.probe_devices({"devices": devices}))
+
+    def test_known_mac_wins_over_recycled_address(self):
+        result = self.device_result(
+            [{"id": "laptop", "ip": "192.0.2.10", "macs": ["02:00:00:00:00:01"]}],
+            "__LEASES__\n9999999999 02:00:00:00:00:02 192.0.2.10 Other *\n"
+            "9999999999 02:00:00:00:00:01 192.0.2.20 Laptop *\n__NEIGH__\n"
+            "192.0.2.20 dev br-lan lladdr 02:00:00:00:00:01 REACHABLE",
+        )
+        laptop = next(row for row in result["items"] if row["id"] == "laptop")
+        self.assertEqual(laptop["current_ip"], "192.0.2.20")
+        self.assertEqual(laptop["current_mac"], "02:00:00:00:00:01")
+
+    def test_hostname_does_not_claim_another_mac(self):
+        result = self.device_result(
+            [{"id": "phone", "macs": ["02:00:00:00:00:01"], "hostnames": ["iPhone"]}],
+            "__LEASES__\n9999999999 02:00:00:00:00:02 192.0.2.20 iPhone *\n__NEIGH__\n"
+            "192.0.2.20 dev br-lan lladdr 02:00:00:00:00:02 REACHABLE",
+        )
+        phone = next(row for row in result["items"] if row["id"] == "phone")
+        self.assertEqual(phone["current_mac"], "")
+        self.assertEqual(result["summary"]["unknown_count"], 1)
+
+    def test_lease_or_stale_neighbor_is_not_proof_of_online(self):
+        for state in ("STALE", "FAILED", "INCOMPLETE"):
+            with self.subTest(state=state):
+                result = self.device_result(
+                    [{"id": "laptop", "ip": "192.0.2.10", "macs": ["02:00:00:00:00:01"]}],
+                    "__LEASES__\n9999999999 02:00:00:00:00:01 192.0.2.10 Laptop *\n__NEIGH__\n"
+                    f"192.0.2.10 dev br-lan lladdr 02:00:00:00:00:01 {state}",
+                )
+                self.assertEqual(result["items"][0]["status"], "unknown")
+
+    def test_router_probe_failure_is_not_online(self):
+        with (
+            patch.object(app, "instance_device_details", return_value={}),
+            patch.object(app, "run_text_command", AsyncMock(side_effect=RuntimeError("unreachable"))),
+        ):
+            result = asyncio.run(app.probe_devices({"devices": [{"id": "openwrt-gateway"}]}))
+        self.assertEqual(result["items"][0]["status"], "unknown")
+        self.assertNotIn("router-probe", result["items"][0]["evidence"])
+
+    def test_dynamic_device_does_not_inherit_metadata_address(self):
+        result = self.device_result(
+            [{"id": "phone", "ip": "192.0.2.10"}],
+            "__LEASES__\n9999999999 02:00:00:00:00:01 192.0.2.20 Phone *\n__NEIGH__\n"
+            "192.0.2.20 dev br-lan lladdr 02:00:00:00:00:01 REACHABLE",
+            {"phone": {"id": "phone", "macs": ["02:00:00:00:00:01"]}},
+        )
+        self.assertEqual(result["items"][0]["ip"], "192.0.2.20")
+        self.assertEqual(result["items"][0]["status"], "ok")
+
+    def test_unknown_relay_client_keeps_lease_mac(self):
+        result = self.device_result([], "__LEASES__\n"
+            "9999999999 02:00:00:00:00:01 192.0.2.20 Phone *\n__NEIGH__\n"
+            "192.0.2.20 dev br-lan lladdr 02:00:00:00:00:02 REACHABLE")
+        self.assertEqual(result["items"][0]["current_mac"], "02:00:00:00:00:01")
+
+    def test_relay_arp_is_not_proof_of_client_online(self):
+        result = self.device_result(
+            [{"id": "phone", "macs": ["02:00:00:00:00:01"]},
+             {"id": "wrt-room", "macs": ["02:00:00:00:00:02"]}],
+            "__LEASES__\n9999999999 02:00:00:00:00:01 192.0.2.20 Phone *\n__NEIGH__\n"
+            "192.0.2.20 dev br-lan lladdr 02:00:00:00:00:02 REACHABLE")
+        phone = next(row for row in result["items"] if row["id"] == "phone")
+        self.assertTrue(phone["via_room_relay"])
+        self.assertEqual(phone["current_mac"], "02:00:00:00:00:01")
+        self.assertEqual(phone["status"], "unknown")
+
+    def test_failed_neighbor_without_mac_is_retained(self):
+        self.assertEqual(app.parse_neighbors("192.0.2.20 dev br-lan FAILED")["192.0.2.20"]["state"], "FAILED")
+
+    def test_matching_lease_does_not_hide_neighbor_mac_conflict(self):
+        result = self.device_result(
+            [{"id": "phone", "macs": ["02:00:00:00:00:01"]}],
+            "__LEASES__\n9999999999 02:00:00:00:00:01 192.0.2.20 Phone *\n__NEIGH__\n"
+            "192.0.2.20 dev br-lan lladdr 02:00:00:00:00:02 REACHABLE")
+        self.assertEqual(result["items"][0]["status"], "warn")
+
+    def test_relay_client_can_be_verified_by_ping(self):
+        initial = ("__LEASES__\n9999999999 02:00:00:00:00:01 192.0.2.20 Phone *\n__NEIGH__\n"
+                   "192.0.2.20 dev br-lan lladdr 02:00:00:00:00:02 REACHABLE")
+        verified = "__ONLINE__192.0.2.20\n__PING_NEIGH__\n192.0.2.20 dev br-lan lladdr 02:00:00:00:00:02 REACHABLE"
+        with (
+            patch.object(app, "instance_device_details", return_value={}),
+            patch.object(app, "run_text_command", AsyncMock(side_effect=[initial, verified])),
+        ):
+            result = asyncio.run(app.probe_devices({"devices": [
+                {"id": "phone", "macs": ["02:00:00:00:00:01"]},
+                {"id": "wrt-room", "macs": ["02:00:00:00:00:02"]},
+            ]}))
+        phone = next(row for row in result["items"] if row["id"] == "phone")
+        self.assertEqual(phone["status"], "ok")
+        self.assertIn("ping", phone["evidence"])
+
+    def test_duplicate_hostname_is_not_a_unique_identity(self):
+        result = self.device_result(
+            [{"id": "phone", "hostnames": ["iPhone"]}],
+            "__LEASES__\n9999999999 02:00:00:00:00:01 192.0.2.20 iPhone *\n"
+            "9999999999 02:00:00:00:00:02 192.0.2.21 iPhone *\n__NEIGH__")
+        self.assertEqual(result["summary"]["unknown_count"], 2)
+
     def test_room_backhaul_uses_design_threshold(self) -> None:
         stations = [{"mac": "02:00:00:00:00:01", "signal": -77, "inactive_ms": 10}]
         result = app.weak_wifi_items(stations, {}, threshold=-72)

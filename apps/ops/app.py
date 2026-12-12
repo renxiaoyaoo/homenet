@@ -657,8 +657,7 @@ def parse_neighbors(text: str) -> dict[str, dict[str, Any]]:
             if index + 1 < len(parts):
                 mac = normalize_mac(parts[index + 1])
         state = parts[-1] if parts[-1].isupper() else ""
-        if mac:
-            neighbors[ip] = {"ip": ip, "mac": mac, "state": state}
+        neighbors[ip] = {"ip": ip, "mac": mac, "state": state}
     return neighbors
 
 
@@ -676,7 +675,8 @@ async def probe_devices(metadata: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(item, dict):
             continue
         device_id = str(item.get("id") or "")
-        devices.append({**item, **(details.get(device_id) or {})})
+        detail = details.get(device_id)
+        devices.append({**item, **detail, "ip": detail.get("ip", "")} if detail else dict(item))
     for device_id, detail in details.items():
         if not any(str(item.get("id") or "") == device_id for item in devices):
             devices.append(detail)
@@ -696,34 +696,57 @@ async def probe_devices(metadata: dict[str, Any]) -> dict[str, Any]:
         add_error(f"device probe failed: {type(exc).__name__}: {exc}")
         leases, neighbors, probe_ok = {}, {}, False
 
+    responded: set[str] = set()
+    targets = []
+    if probe_ok:
+        for ip in sorted(set(leases) | {str(device.get("ip") or "") for device in devices}):
+            try:
+                address = ipaddress.ip_address(ip)
+            except ValueError:
+                continue
+            neighbor = neighbors.get(ip) or {}
+            if address.version == 4 and address.is_private and (neighbor.get("state") != "REACHABLE" or neighbor.get("mac") in room_macs):
+                targets.append(ip)
+        # One bounded batch inside the existing sampling cycle; no new daemon.
+        if targets:
+            command = " ".join(f"(ping -c 1 -W 1 {ip} >/dev/null 2>&1 && echo __ONLINE__{ip}) &" for ip in targets[:64])
+            command += " wait; echo __PING_NEIGH__; ip neigh show 2>/dev/null"
+            try:
+                result = await run_text_command(router_ssh_args(command), timeout=6)
+                responded = {line.removeprefix("__ONLINE__").strip() for line in result.splitlines() if line.startswith("__ONLINE__")}
+                if "__PING_NEIGH__" in result:
+                    neighbors = parse_neighbors(extract_block(result, "__PING_NEIGH__"))
+            except Exception:
+                pass  # Retain unknown status when reachability cannot be verified.
+
     leases_by_mac = {
         normalize_mac(str(lease.get("mac") or "")): lease
         for lease in leases.values()
         if normalize_mac(str(lease.get("mac") or ""))
     }
-    leases_by_hostname = {
-        str(lease.get("hostname") or "").strip().lower(): lease
-        for lease in leases.values()
-        if str(lease.get("hostname") or "").strip()
-    }
-
     rows = []
     seen_ips: set[str] = set()
     for device in devices:
         declared_ip = str(device.get("ip") or "")
         expected_macs = {normalize_mac(mac) for mac in device.get("macs") or []}
         expected_hosts = {str(host).strip().lower() for host in device.get("hostnames") or [] if str(host).strip()}
-        lease = leases.get(declared_ip) or {}
-        if not lease:
-            lease = next((leases_by_mac[mac] for mac in expected_macs if mac in leases_by_mac), {})
-        if not lease:
-            lease = next((leases_by_hostname[host] for host in expected_hosts if host in leases_by_hostname), {})
+        # A name or recycled address must not override a known device identity.
+        matches = [value for mac, value in leases_by_mac.items() if mac in expected_macs]
+        matches.sort(key=lambda value: (not value.get("active"), value.get("ip") != declared_ip, value.get("ip", "")))
+        lease = matches[0] if matches else {}
+        if not lease and not expected_macs:
+            lease = leases.get(declared_ip) or {}
+            named = [value for value in leases.values() if str(value.get("hostname") or "").lower() in expected_hosts]
+            if not lease and len(named) == 1:
+                lease = named[0]
         current_ip = str(lease.get("ip") or declared_ip)
         if declared_ip:
             seen_ips.add(declared_ip)
         if current_ip:
             seen_ips.add(current_ip)
-        neighbor = neighbors.get(current_ip) or neighbors.get(declared_ip) or {}
+        neighbor = neighbors.get(current_ip) or {}
+        address_lease = leases.get(current_ip) or {}
+        address_conflict = bool(expected_macs and address_lease and address_lease.get("mac") not in expected_macs)
         lease_mac = normalize_mac(str(lease.get("mac") or ""))
         neighbor_mac = normalize_mac(str(neighbor.get("mac") or ""))
         current_mac = neighbor_mac or lease_mac
@@ -737,13 +760,17 @@ async def probe_devices(metadata: dict[str, Any]) -> dict[str, Any]:
             evidence.append("DHCP")
         if neighbor:
             evidence.append(f"neighbor {neighbor.get('state') or 'seen'}")
+        if current_ip in responded:
+            evidence.append("ping")
         device_id = str(device.get("id") or "")
         presence = str(device.get("presence") or "")
         expected = bool(device.get("expected", True))
+        reachable = neighbor.get("state") == "REACHABLE" or current_ip in responded
+        failed = neighbor.get("state") in {"FAILED", "INCOMPLETE"}
         if declared_ip == OPENWRT_HOST or device_id == "openwrt-gateway":
-            status = "ok"
-            detail = "在线，主路由基础探测已通过"
-            if "router-probe" not in evidence:
+            status = "ok" if probe_ok else "unknown"
+            detail = "在线，主路由 SSH 读取成功" if probe_ok else "主路由探测失败，在线状态未确认"
+            if probe_ok and "router-probe" not in evidence:
                 evidence.append("router-probe")
         elif declared_ip in {"127.0.0.1", "localhost"}:
             status = "ok"
@@ -754,17 +781,22 @@ async def probe_devices(metadata: dict[str, Any]) -> dict[str, Any]:
             detail = "在线，Console 正在此设备运行"
             if "local-runtime" not in evidence:
                 evidence.append("local-runtime")
-        elif device_id == "wrt-room" and lease_matches and not neighbor_matches:
-            status = "offline"
-            detail = "离线；只有 DHCP 租约，当前不可达"
         elif not probe_ok:
             status, detail = "unknown", "无法读取主路由 DHCP/neighbor 证据。"
+        elif address_conflict:
+            status, detail = "warn", "声明地址被其他 MAC 使用，不能据此确认本设备在线"
+        elif neighbor_mac and expected_macs and not neighbor_matches and not via_room:
+            status, detail = "warn", "当前邻居 MAC 与设备声明不一致，不能仅凭 DHCP 租约确认身份"
+        elif failed:
+            status, detail = "unknown", "邻居解析失败，当前无法确认在线"
+        elif (lease_matches or neighbor_matches) and not reachable:
+            status, detail = "unknown", "只有租约或邻居缓存，当前在线状态待确认"
         elif via_room:
-            status = "ok"
-            detail = "在线，经 WRT Room 中继/proxy ARP"
+            status = "ok" if current_ip in responded else "unknown"
+            detail = "在线，经卧室中继，连通验证通过" if current_ip in responded else "已分配地址，经卧室中继；代理 ARP 不能证明终端在线"
             if declared_ip and current_ip and current_ip != declared_ip:
                 status = "warn"
-                detail = f"在线，经 WRT Room 中继/proxy ARP，当前 IP 为 {current_ip}"
+                detail += f"；当前租约 IP 为 {current_ip}，与声明地址不同"
         elif declared_ip and lease_matches and current_ip and current_ip != declared_ip:
             status = "warn"
             detail = f"在线，当前 IP 为 {current_ip}，等待重新获取固定地址"
@@ -774,7 +806,7 @@ async def probe_devices(metadata: dict[str, Any]) -> dict[str, Any]:
         elif current_mac and expected_macs and current_mac not in expected_macs:
             status = "warn"
             detail = "IP 当前 MAC 与声明不一致"
-        elif lease or neighbor:
+        elif reachable:
             status = "ok"
             detail = "在线，未声明 MAC"
         elif not expected:
@@ -782,7 +814,7 @@ async def probe_devices(metadata: dict[str, Any]) -> dict[str, Any]:
             detail = "保留设备，当前未在线"
         elif presence in {"optional", "intermittent"}:
             status = "sleeping"
-            detail = "离线（间歇设备）"
+            detail = "未发现当前在线证据"
         else:
             status = "offline"
             detail = "未在线"
@@ -820,13 +852,13 @@ async def probe_devices(metadata: dict[str, Any]) -> dict[str, Any]:
             "expected": False,
             "presence": "",
             "expected_macs": [],
-            "current_mac": neighbor.get("mac") or lease.get("mac") or "",
+            "current_mac": lease.get("mac") or neighbor.get("mac") or "",
             "lease_mac": lease.get("mac") or "",
             "neighbor_mac": neighbor.get("mac") or "",
             "hostname": lease.get("hostname") or "",
             "neighbor_state": neighbor.get("state") or "",
             "status": "warn",
-            "detail": "DHCP 中存在但 instance 未声明",
+            "detail": "DHCP 中存在，设备身份待确认" if neighbor.get("state") == "REACHABLE" else "DHCP 中存在，身份和在线状态待确认",
             "evidence": ["DHCP"] + ([f"neighbor {neighbor.get('state')}"] if neighbor else []),
             "via_room_relay": False,
         })
@@ -968,11 +1000,11 @@ async def mihomo_snapshot() -> dict[str, Any]:
     result: dict[str, Any] = {"ok": False, "groups": [], "connections": 0, "top_chains": [], "apple_home_hub": []}
     async with aiohttp.ClientSession(timeout=timeout, headers=headers) as session:
         async with session.get(f"{MIHOMO_URL}/proxies") as resp:
+            resp.raise_for_status()
             proxies = await resp.json()
         proxy_map = proxies.get("proxies") or {}
-        for name in ["PROXY", "PROXY-AUTO", "OPENAI-AUTO", "OPENAI", "JAPAN-AI", "GLOBAL"]:
-            item = proxy_map.get(name)
-            if item:
+        for name, item in proxy_map.items():
+            if isinstance(item, dict) and isinstance(item.get("all"), list):
                 result["groups"].append({"name": name, "type": item.get("type"), "now": item.get("now")})
         try:
             async with session.get(f"{MIHOMO_URL}/connections") as resp:
@@ -1068,8 +1100,8 @@ async def probe_network_diagnostics(metadata: dict[str, Any]) -> dict[str, Any]:
             timed_http_probe(session, "http-domestic", "国内网站", "https://www.baidu.com", 800, 2000, "国内网站慢时先看 WAN/DNS。"),
             timed_http_probe(session, "http-google", "Google 代理路径", "https://www.google.com", 2500, 6000, "Google 慢而国内正常时，先看 Mihomo 当前节点。", proxy=MIHOMO_HTTP_PROXY),
             timed_http_probe(session, "http-github", "GitHub 代理路径", "https://github.com", 3500, 8000, "GitHub 慢通常是代理节点或规则链路问题。", proxy=MIHOMO_HTTP_PROXY),
-            timed_http_probe(session, "http-openai-route", "OpenAI 专用路径", "https://chatgpt.com", 3500, 9000, "失败时检查 OPENAI 组；不得改成 DIRECT。", proxy=MIHOMO_HTTP_PROXY),
-            timed_http_probe(session, "http-japan-ai-route", "日本 AI 专用路径", "https://cleanip.io/who-am-i", 6000, 14000, "失败时检查 JAPAN-AI、1 号 Xray 和 IPRoyal；不得改成 DIRECT。", proxy=MIHOMO_HTTP_PROXY),
+            timed_http_probe(session, "http-openai-route", "OpenAI 访问", "https://chatgpt.com", 3500, 9000, "检查该域名实际命中的规则与出口。", proxy=MIHOMO_HTTP_PROXY),
+            timed_http_probe(session, "http-japan-ai-route", "出口检测站访问", "https://cleanip.io/who-am-i", 6000, 14000, "检测站失败不代表全部 AI 网站故障；检查该域名实际命中的规则与出口。", proxy=MIHOMO_HTTP_PROXY),
             return_exceptions=False,
         ))
 
@@ -1098,7 +1130,7 @@ async def probe_network_diagnostics(metadata: dict[str, Any]) -> dict[str, Any]:
         group_text = ", ".join(f"{item['name']}={item.get('now')}" for item in mihomo.get("groups", [])[:5])
         conn_count = int(mihomo.get("connections") or 0)
         status = "warn" if conn_count >= 300 else "ok"
-        checks.append(check("mihomo-current", "Mihomo 当前出口", status, f"{group_text}; connections={conn_count}", "外网慢时先看 PROXY、OPENAI 和 JAPAN-AI 当前选中节点。", mihomo_entry))
+        checks.append(check("mihomo-current", "Mihomo 当前出口", status, f"{group_text}; connections={conn_count}", "外网慢时查看对应规则的代理组及当前节点。", mihomo_entry))
         if APPLE_HOME_HUB_IP:
             apns = [
                 row for row in mihomo.get("apple_home_hub", [])
@@ -1118,16 +1150,17 @@ async def probe_network_diagnostics(metadata: dict[str, Any]) -> dict[str, Any]:
 
     by_id = {item.get("id"): item for item in checks}
     domestic_ok = str((by_id.get("wan-domestic") or {}).get("status")) == "ok" and str((by_id.get("http-domestic") or {}).get("status")) == "ok"
-    foreign_bad = any(str((by_id.get(key) or {}).get("status")) in {"bad", "down"} for key in ["http-google", "http-github", "http-openai-route", "http-japan-ai-route"])
+    foreign_failures = [by_id[key] for key in ["http-google", "http-github", "http-openai-route", "http-japan-ai-route"] if str((by_id.get(key) or {}).get("status")) in {"bad", "down"}]
     room_warn = str((by_id.get("wifi-room-backhaul") or {}).get("status")) == "warn"
     weak_clients = str((by_id.get("wifi-weak-clients") or {}).get("status")) == "warn"
     mihomo_detail = str((by_id.get("mihomo-current") or {}).get("detail") or "")
-    if domestic_ok and foreign_bad:
-        verdict_title = "国外访问慢/超时"
-        detail = "国内直连正常，Google/GitHub 超时；问题优先在国外出口、代理节点或规则链路。"
+    if domestic_ok and foreign_failures:
+        verdict_title = "部分国外访问异常"
+        failed_names = "、".join(str(item.get("label") or item.get("title") or item["id"]) for item in foreign_failures)
+        detail = f"国内直连正常；异常探测：{failed_names}。具体错误见对应检测项，不能据此认定全部国外网站不可用。"
         if room_warn:
             detail += " 卧室回程偏弱，会叠加影响卧室设备。"
-        next_action = "先打开 Mihomo，看 PROXY、OPENAI 和 JAPAN-AI 当前选中的节点；仍慢再看分流规则。"
+        next_action = "打开 Mihomo，核对异常域名实际命中的规则、代理组及出口。"
         summary = next_action
         verdict_status = "bad"
     elif room_warn or weak_clients:

@@ -42,10 +42,6 @@
 
 # App build/cache output
 /.wrangler/
-/apps/ops/frontend/node_modules/
-/apps/ops/frontend/dist/
-/apps/ops/static/
-/apps/ops/__pycache__/
 
 # Python and local build output
 __pycache__/

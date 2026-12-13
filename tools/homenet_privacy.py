@@ -58,8 +58,6 @@ def privacy_public_roots() -> list[Path]:
         ROOT / "firmware",
         ROOT / "templates",
         ROOT / "tests",
-        ROOT / "ops",
-        ROOT / "apps" / "ops",
         ROOT / "maintenance",
         ROOT / "instances" / "example-openwrt-pi",
         ROOT / "instances" / "example-openwrt-only",
@@ -88,9 +86,6 @@ def privacy_skip_path(path: Path) -> bool:
         "mihomo/ui/",
         "maintenance/state/",
         "maintenance/backups/",
-        "apps/ops/frontend/node_modules/",
-        "apps/ops/frontend/dist/",
-        "apps/ops/static/",
     ]
     if any(text == item.rstrip("/") or text.startswith(item) for item in skip_prefixes):
         return True

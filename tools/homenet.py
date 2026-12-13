@@ -32,10 +32,10 @@ from tools.homenet_privacy import build_privacy_report, print_privacy_markdown
 from tools.homenet_routing import command_routing
 
 VERSION = "1.0.0"
-PUBLIC_DIRS = ("apps", "docs", "firmware", "instances", "maintenance", "schemas", "templates", "tests", "tools", ".github")
+PUBLIC_DIRS = ("docs", "firmware", "instances", "maintenance", "schemas", "templates", "tests", "tools", ".github")
 PUBLIC_FILES = ("homenet", "README.md", "PUBLISHING.md", "CONTRIBUTING.md", "SECURITY.md", "VERSIONING.md", "LICENSE")
 SKIP_PARTS = {".git", ".agents", ".codex", "__pycache__", "node_modules", "dist", "static", "runtime", "state", "backups"}
-SKIP_PREFIXES = ("maintenance/state/", "apps/ops/static/", "apps/ops/frontend/node_modules/")
+SKIP_PREFIXES = ("maintenance/state/",)
 
 
 def emit(value: Any, fmt: str = "json") -> None:
@@ -690,7 +690,7 @@ def command_publish_check(args: argparse.Namespace) -> int:
     path = Path(args.dir).resolve()
     report = check_package(path)
     commands = [
-        [sys.executable, "-m", "compileall", "-q", "tools", "apps/ops"],
+        [sys.executable, "-m", "compileall", "-q", "tools"],
         [str(path / "homenet"), "privacy", "--scope", "public", "--format", "json"],
         [str(path / "homenet"), "check", "--instance", "instances/example-openwrt-pi", "--format", "json"],
         [str(path / "homenet"), "check", "--instance", "instances/example-openwrt-only", "--format", "json"],

@@ -1,7 +1,8 @@
 services:
   homenet-ops:
     build:
-      context: ${HOMENET_ROOT:-/opt/homenet}/apps/ops
+      # Ops app lives in the private instance repo; point this at its app/ dir.
+      context: ${HOMENET_OPS_ROOT:-/opt/homenet-ops}/app
     image: ${HOMENET_OPS_IMAGE:-homenet-ops:latest}
     container_name: homenet-ops
     restart: unless-stopped

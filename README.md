@@ -62,7 +62,7 @@ cd homenet
 - `status`：显示网络、Wi-Fi、设备、服务和可选在线状态。
 - `doctor`：只显示当前在线故障；无故障时保持简短。
 - `routing`：查看临时分流，并将确认后的规则写入永久规则源。
-- `metadata`：供 HomeNet Ops 使用的内部 JSON 接口。
+- `metadata`：供实例运维应用使用的内部 JSON 接口（运维应用本体在私有仓，不在本仓）。
 
 ## 故障排查
 
@@ -78,7 +78,6 @@ cd homenet
 ## 目录
 
 ```text
-apps/ops/       HomeNet Ops
 firmware/       OpenWrt firmware policy and optional device adaptations
 instances/      示例与私有家庭实例
 maintenance/    少量明确归属的维护脚本

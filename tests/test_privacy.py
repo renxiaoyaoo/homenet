@@ -7,9 +7,8 @@ from tools.homenet_privacy import privacy_public_roots, scan_privacy_file
 
 
 class PrivacyCoverageTest(unittest.TestCase):
-    def test_public_roots_include_console_and_maintenance(self) -> None:
+    def test_public_roots_include_maintenance(self) -> None:
         roots = {path.as_posix() for path in privacy_public_roots()}
-        self.assertTrue(any(path.endswith("/apps/ops") for path in roots))
         self.assertTrue(any(path.endswith("/maintenance") for path in roots))
 
     def test_private_instance_marker_is_detected(self) -> None:

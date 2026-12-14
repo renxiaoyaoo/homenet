@@ -168,7 +168,10 @@ python3 "${ROOT_DIR}/maintenance/mihomo/apply-ops-routing-overlay.py" "${TARGET}
 
 ensure_geosite
 
-if ! docker-compose -f "${ROOT_DIR}/docker-compose.yml" exec -T mihomo /mihomo -t -f /root/.config/mihomo/config.yaml; then
+# Container was started under compose project "network"; plain docker-compose
+# defaults the project to "homenet" and cannot see the service. Address the
+# container by its fixed name instead (container_name: mihomo in docker-compose.yml).
+if ! docker exec mihomo /mihomo -t -f /root/.config/mihomo/config.yaml; then
   mv "${BACKUP}" "${TARGET}"
   exit 1
 fi

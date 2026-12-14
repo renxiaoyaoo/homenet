@@ -100,7 +100,7 @@ Pi 上可做只读检查：
 
 ```sh
 bash maintenance/mihomo/update-mihomo-config.sh --check
-docker-compose exec -T mihomo /mihomo -t -f /root/.config/mihomo/config.yaml
+docker exec mihomo /mihomo -t -f /root/.config/mihomo/config.yaml
 curl -x http://127.0.0.1:7890 -o /dev/null -w '%{http_code}\n' https://chatgpt.com
 curl -x http://127.0.0.1:7890 -o /dev/null -w '%{http_code}\n' https://cleanip.io/who-am-i
 ```

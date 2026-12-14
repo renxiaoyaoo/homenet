@@ -1,5 +1,8 @@
 # Local secrets and operator state
 /.env
+/.env.*
+*.bak
+*.bak-*
 /.homenet-privacy-denylist
 /.agents/
 /.codex/
@@ -20,21 +23,14 @@
 /maintenance/backups/
 /maintenance/mihomo/mihomo-update.env
 /runtime/
+/incidents/
+/apps/ops/
 /ops
 /ops-runtime-leftover/
 
 # Mihomo runtime/downloaded data. Long-lived configuration belongs in the
 # tracked private subscription source under sub/config-source, not here.
-/mihomo/config.yaml
-/mihomo/config.yaml.bak
-/mihomo/config.yaml.download
-/mihomo/*.dat
-/mihomo/*.metadb
-/mihomo/*.mmdb
-/mihomo/cache.db
-/mihomo/proxies/
-/mihomo/rules/
-/mihomo/ui/
+/mihomo/
 
 # Workspace projects with their own repositories
 /homenet-console/

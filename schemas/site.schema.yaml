@@ -13,6 +13,14 @@ fields:
       domain: string
       locale: string
       timezone: string
+      recovery:
+        description: Private offline recovery instructions displayed on the Ops diagnostics page.
+        fields:
+          location: string
+          path: string
+          guide: string
+          backup_note: string
+          offline_note: string
   runtime:
     required: [router]
     fields:

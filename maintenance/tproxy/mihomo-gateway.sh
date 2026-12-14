@@ -40,6 +40,11 @@ case "$1" in
     while iptables -t nat -D PREROUTING -i "$LAN_IF" -p tcp -d 198.18.0.0/16 -j REDIRECT --to-ports "$REDIR_PORT" 2>/dev/null; do :; done
     while iptables -t nat -D PREROUTING -i "$LAN_IF" -p tcp -j MIHOMO_TCP 2>/dev/null; do :; done
     iptables -t nat -I PREROUTING 1 -i "$LAN_IF" -p tcp -j MIHOMO_TCP
+
+    # Pi host itself resolves via AdGuard fake-IP; its own TCP to the fake-IP
+    # range never enters PREROUTING, so redirect OUTPUT the same way.
+    while iptables -t nat -D OUTPUT -p tcp -d 198.18.0.0/15 -j REDIRECT --to-ports "$REDIR_PORT" 2>/dev/null; do :; done
+    iptables -t nat -A OUTPUT -p tcp -d 198.18.0.0/15 -j REDIRECT --to-ports "$REDIR_PORT"
     ;;
 
   stop)
@@ -48,6 +53,7 @@ case "$1" in
     iptables -t mangle -X MIHOMO 2>/dev/null
     while iptables -t nat -D PREROUTING -i "$LAN_IF" -p tcp -d 198.18.0.0/16 -j REDIRECT --to-ports "$REDIR_PORT" 2>/dev/null; do :; done
     while iptables -t nat -D PREROUTING -i "$LAN_IF" -p tcp -j MIHOMO_TCP 2>/dev/null; do :; done
+    while iptables -t nat -D OUTPUT -p tcp -d 198.18.0.0/15 -j REDIRECT --to-ports "$REDIR_PORT" 2>/dev/null; do :; done
     iptables -t nat -F MIHOMO_TCP 2>/dev/null
     iptables -t nat -X MIHOMO_TCP 2>/dev/null
     ;;

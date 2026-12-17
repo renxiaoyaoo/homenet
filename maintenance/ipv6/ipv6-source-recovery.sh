@@ -45,21 +45,35 @@ log() {
     printf '%s [%s] %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$level" "$msg" >&2
 }
 
-# list_candidates: print one "<address> <preferred|deprecated>" line per
-# current globally routable unicast address on $IFACE. No ordering
+# list_candidates: print one "<address> <preferred|deprecated> <valid_lft>"
+# line per current globally routable unicast address on $IFACE. No ordering
 # assumption: the kernel's listing order is not an address index and is
 # never used as one. Only 2000::/3 (first hex digit 2 or 3) qualifies:
 # Linux reports unique-local addresses (fc00::/7) as scope global too,
 # but a preferred ULA would fail the external probes and be wrongly
-# deprecated, breaking LAN-only IPv6 traffic.
+# deprecated, breaking LAN-only IPv6 traffic. Tentative (DAD still
+# running) and dadfailed addresses are excluded entirely: a tentative
+# address cannot answer probes yet, so failure-based deprecation would
+# demote a healthy new address with no path back to preferred. The
+# remaining valid lifetime is carried through so deprecation can
+# preserve it (omitting valid_lft in `ip addr change` resets it to
+# forever, so a retiring prefix would never expire).
 list_candidates() {
     $IP_CMD -6 -o addr show dev "$IFACE" scope global 2>/dev/null | awk '
         $4 ~ /:/ {
+            if ($0 ~ /(^| )(tentative|dadfailed)( |$)/) next
             addr = $4
             sub(/\/[0-9]+$/, "", addr)
             if (addr ~ /^[23]/) {
                 state = ($0 ~ /deprecated/) ? "deprecated" : "preferred"
-                print addr " " state
+                valid = "forever"
+                for (i = 1; i < NF; i++) {
+                    if ($i == "valid_lft") {
+                        valid = $(i+1)
+                        sub(/sec$/, "", valid)
+                    }
+                }
+                print addr " " state " " valid
             }
         }'
 }
@@ -131,12 +145,12 @@ main() {
 
     reachable=""
     unreachable_preferred=""
-    while read -r addr state; do
+    while read -r addr state valid_lft; do
         [ -n "$addr" ] || continue
         if probe_address "$addr"; then
             reachable="$reachable $addr"
         elif [ "$state" = "preferred" ]; then
-            unreachable_preferred="$unreachable_preferred $addr"
+            unreachable_preferred="$unreachable_preferred $addr|$valid_lft"
         fi
     done <<EOF
 $candidates
@@ -155,8 +169,12 @@ EOF
 
     # Demote preferred-but-unreachable addresses so kernel source selection
     # skips them. Already-deprecated addresses are left alone (idempotent).
-    for addr in $unreachable_preferred; do
-        if $IP_CMD -6 addr change "$addr" dev "$IFACE" preferred_lft 0 2>/dev/null; then
+    for entry in $unreachable_preferred; do
+        addr="${entry%%|*}"
+        valid_lft="${entry##*|}"
+        # Preserve the remaining valid lifetime explicitly: omitting
+        # valid_lft would reset it to forever.
+        if $IP_CMD -6 addr change "$addr" dev "$IFACE" valid_lft "$valid_lft" preferred_lft 0 2>/dev/null; then
             log INFO "deprecated unreachable source address $addr"
         else
             log WARN "could not deprecate $addr"

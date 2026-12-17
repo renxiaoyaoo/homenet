@@ -32,7 +32,7 @@ bad()  { FAIL=$((FAIL+1)); printf 'FAIL %s\n' "$1"; }
 setup_fixture() {
     FIXDIR="$(mktemp -d)"
     mkdir -p "$FIXDIR/bin" "$FIXDIR/state"
-    # addresses file: "<addr> <preferred|deprecated>" per line
+    # addresses file: "<addr> <preferred|deprecated|tentative|dadfailed> [valid_lft]" per line
     # reachable file: one reachable <addr> per line
     # pins file: one pinned <src> per line (default-route src pins)
     cat > "$FIXDIR/bin/ip" <<'EOF'
@@ -40,10 +40,13 @@ setup_fixture() {
 # Fake ip: reads $FIXTURE_DIR/addresses, $FIXTURE_DIR/pins; logs mutations.
 case "$*" in
   *"-6 -o addr show"*)
-    while read -r addr state; do
+    while read -r addr state vlft; do
       [ -n "$addr" ] || continue
-      if [ "$state" = "deprecated" ]; then flag="deprecated"; else flag=""; fi
-      printf '2: eth0 inet6 %s/64 scope global dynamic %s valid_lft 7200sec preferred_lft 3600sec\n' "$addr" "$flag"
+      case "$state" in
+        deprecated|tentative|dadfailed) flag="$state" ;;
+        *) flag="" ;;
+      esac
+      printf '2: eth0 inet6 %s/64 scope global dynamic %s valid_lft %s preferred_lft 3600sec\n' "$addr" "$flag" "${vlft:-7200sec}"
     done < "$FIXTURE_DIR/addresses"
     ;;
   *"-6 route show default"*)
@@ -105,6 +108,7 @@ printf '2001:db8::b\n' > "$FIXDIR/reachable"
 printf '2001:db8::a\n' > "$FIXDIR/pins"
 run_script
 grep -q "addr change 2001:db8::a" "$FIXDIR/mutations.log" && ok "1 deprecates unreachable old address" || bad "1 deprecates unreachable old address"
+grep -q "addr change 2001:db8::a dev eth0 valid_lft 7200 preferred_lft 0" "$FIXDIR/mutations.log" && ok "1 deprecation preserves remaining valid_lft" || bad "1 deprecation preserves remaining valid_lft"
 grep -q "route replace default via 2001:db8::1 dev eth0 proto ra metric 1024" "$FIXDIR/mutations.log" && ok "1 replaces stale src pin (route kept, src removed)" || bad "1 replaces stale src pin (route kept, src removed)"
 if grep -q "route del" "$FIXDIR/mutations.log"; then bad "1 must not delete the default route"; else ok "1 does not delete the default route"; fi
 grep -q "2001:db8::b" "$FIXDIR/state/ipv6-source-recovery.state" 2>/dev/null && ok "1 records chosen reachable address" || bad "1 records chosen reachable address"
@@ -191,6 +195,28 @@ printf '2001:db8::b\n' > "$FIXDIR/reachable"
 run_script
 if grep -q "fd00::1" "$FIXDIR/mutations.log"; then bad "8 ULA must not be deprecated"; else ok "8 ULA is not deprecated"; fi
 grep -q "2001:db8::b" "$FIXDIR/state/ipv6-source-recovery.state" 2>/dev/null && ok "8 public address is recorded as source" || bad "8 public address is recorded as source"
+teardown_fixture
+
+# 9. Tentative (DAD running) and dadfailed addresses are never candidates:
+# a tentative new address cannot answer probes yet, so with a reachable
+# old address present it must not be deprecated.
+setup_fixture
+printf '2001:db8::a preferred\n2001:db8::b tentative\n2001:db8::c dadfailed\n' > "$FIXDIR/addresses"
+printf '2001:db8::a\n' > "$FIXDIR/reachable"
+: > "$FIXDIR/pins"
+run_script
+if grep -q "addr change" "$FIXDIR/mutations.log"; then bad "9 tentative/dadfailed must not be deprecated"; else ok "9 tentative/dadfailed are not deprecated"; fi
+grep -q "2001:db8::a" "$FIXDIR/state/ipv6-source-recovery.state" 2>/dev/null && ok "9 reachable address is recorded as source" || bad "9 reachable address is recorded as source"
+teardown_fixture
+
+# 10. Deprecating an address with valid_lft forever keeps forever explicit
+# (not omitted, not converted to a finite value).
+setup_fixture
+printf '2001:db8::a preferred forever\n2001:db8::b preferred\n' > "$FIXDIR/addresses"
+printf '2001:db8::b\n' > "$FIXDIR/reachable"
+: > "$FIXDIR/pins"
+run_script
+grep -q "addr change 2001:db8::a dev eth0 valid_lft forever preferred_lft 0" "$FIXDIR/mutations.log" && ok "10 deprecation preserves valid_lft forever" || bad "10 deprecation preserves valid_lft forever"
 teardown_fixture
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"

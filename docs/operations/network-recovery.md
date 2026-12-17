@@ -79,6 +79,12 @@ git -C sub status --short --branch
 - Worker：使用 Cloudflare 版本回滚；凭据从本机 0600 文件或 chezmoi/age 密文重新注入，不能依赖 Cloudflare 回读。
 - AI 分流与日本 ISP 的独立检查、设备配置和局部回退见 [AI 分流与日本 ISP 出口运行指南](ai-routing.md)。单一 AI 出口故障不得升级成 OpenWrt 全局重置。
 
+## IPv6 源地址恢复
+
+ISP 轮换 IPv6 前缀时，Pi 上旧前缀地址可能仍是 preferred，但 ISP 已停止承载，导致默认 IPv6 出站断掉。事件驱动、前缀无关的恢复机制见 [maintenance/ipv6/README.md](../../maintenance/ipv6/README.md)：枚举 eth0 当前全局地址并做绑定源地址连通性探测，选实际可用地址；把探测失败的 preferred 地址降级为 deprecated，清除指向失联地址的旧默认路由 `src` pin；无可达地址时什么都不改。
+
+部署须 Ren 批准（本单只做仓库代码，不直接上 Pi）。部署后核对：ddns-go 为外部 URL 探测（`@2` 不再作为地址来源）；qBittorrent 监听为 IPv6 通配（`::`），不绑定具体公网地址。回滚见 maintenance/ipv6/README.md。
+
 ## 恢复完成标准
 
 - HomeNet 静态检查无失败；live doctor 无 `FAIL`，所有 `UNKNOWN` 有解释。

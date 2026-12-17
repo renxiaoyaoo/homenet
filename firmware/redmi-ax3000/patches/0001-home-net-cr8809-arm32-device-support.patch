@@ -1311,7 +1311,7 @@ new file mode 100644
 index 0000000..92cb056
 --- /dev/null
 +++ b/target/linux/qualcommax/ipq50xx-arm/base-files/etc/hotplug.d/firmware/11-ath11k-caldata
-@@ -0,0 +1,151 @@
+@@ -0,0 +1,153 @@
 +#!/bin/sh
 +
 +[ -e /lib/firmware/$FIRMWARE ] && exit 0
@@ -1410,6 +1410,9 @@ index 0000000..92cb056
 +		ath11k_remove_regdomain
 +		ath11k_set_macflag
 +		;;
++	xiaomi,redmi-ax3000-ubootmod)
++		caldata_extract "0:art" 0x26800 0x20000
++		;;
 +	yuncore,ax830)
 +		caldata_extract "0:ART" 0x4c000 0x20000
 +		label_mac=$(mtd_get_mac_binary 0:ART 0)
@@ -1446,8 +1449,7 @@ index 0000000..92cb056
 +		ath11k_remove_regdomain
 +		ath11k_set_macflag
 +		;;
-+	xiaomi,ax6000|\
-+	xiaomi,redmi-ax3000-ubootmod)
++	xiaomi,ax6000)
 +		caldata_extract "0:art" 0x26800 0x20000
 +		;;
 +	yuncore,ax850)
@@ -2186,7 +2188,7 @@ new file mode 100644
 index 0000000..4689682
 --- /dev/null
 +++ b/target/linux/qualcommax/ipq50xx-arm/config-default
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,103 @@
 +# Kernel config for the ipq50xx-arm subtarget (32-bit ARM, IPQ5018).
 +#
 +# Inheritance (verified in include/target.mk): the kernel .config is
@@ -2262,7 +2264,9 @@ index 0000000..4689682
 +CONFIG_ZBOOT_ROM_TEXT=0x0
 +CONFIG_ZBOOT_ROM_BSS=0x0
 +# CONFIG_ARM_QCOM_SPM_CPUIDLE is not set
-+# CONFIG_VFP is not set
++CONFIG_VFP=y
++CONFIG_VFPv3=y
++CONFIG_NEON=y
 +# CONFIG_PINCTRL_APQ8064 is not set
 +# CONFIG_PINCTRL_APQ8084 is not set
 +# CONFIG_PINCTRL_IPQ4019 is not set
@@ -2352,16 +2356,15 @@ index 92fd10a..92cb056 100644
  		caldata_extract "0:art" 0x1000 0x20000
  		;;
  	yuncore,ax830|\
-@@ -131,7 +132,8 @@ case "$FIRMWARE" in
+@@ -95,5 +96,8 @@ case "$FIRMWARE" in
  		ath11k_remove_regdomain
  		ath11k_set_macflag
  		;;
--	xiaomi,ax6000)
-+	xiaomi,ax6000|\
 +	xiaomi,redmi-ax3000-ubootmod)
- 		caldata_extract "0:art" 0x26800 0x20000
- 		;;
- 	yuncore,ax850)
++		caldata_extract "0:art" 0x26800 0x20000
++		;;
+ 	yuncore,ax830)
+ 		caldata_extract "0:art" 0x4c000 0x20000
 diff --git a/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh b/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh
 index 7fe9728..7b80311 100644
 --- a/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh

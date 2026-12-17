@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import subprocess
 import sys
@@ -5,6 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+if importlib.util.find_spec('yaml') is None:
+    raise unittest.SkipTest('PyYAML not installed (overlay runtime dependency)')
 import yaml
 
 

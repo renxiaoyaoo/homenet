@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 import tempfile
@@ -39,6 +40,27 @@ class MihomoOverlayTest(unittest.TestCase):
                 "RULE-SET,ops-routing-ipv6,IPV6-NODES",
                 "RULE-SET,ops-routing-proxy,PROXY",
             ],
+        )
+
+
+class MihomoOverlayInstanceConfigTest(unittest.TestCase):
+    def test_instance_config_overrides_policy_names(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.yaml"
+            config_path.write_text('rules: ["MATCH,DIRECT"]\n', encoding="utf-8")
+            (Path(directory) / "ops-routing.json").write_text(
+                json.dumps({"policies": [["ops-routing-direct", "DIRECT"],
+                                          ["ops-routing-ai", "AI-GROUP"]]}),
+                encoding="utf-8",
+            )
+            subprocess.run([sys.executable, str(OVERLAY), str(config_path)], check=True)
+            result = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+
+        self.assertEqual(
+            result["rules"],
+            ["RULE-SET,ops-routing-direct,DIRECT",
+             "RULE-SET,ops-routing-ai,AI-GROUP",
+             "MATCH,DIRECT"],
         )
 
 

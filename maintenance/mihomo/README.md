@@ -8,7 +8,7 @@
 ## 配置事实源与运行流程
 
 长期配置只编辑私有 `sub` 仓库的 `config-source/**`，提交并推送后由 Cloudflare
-生成受保护的 `config.yaml`。Pi 每 6 小时检查线上 ETag；内容变化时依次下载、挂接
+生成受保护的 `config.yaml`。Pi 每 1 分钟检查线上 ETag；内容变化时依次下载、挂接
 Ops 临时规则、用 Mihomo 校验、替换运行配置、reload，并清理 DNS 缓存。失败时保留或
 恢复上一份可用配置。
 
@@ -43,7 +43,7 @@ install -m 600 /home/pi/apps/network/homenet/maintenance/mihomo/mihomo-update.en
 - `headers`：最近一次下载响应头
 - `update.lock`：由 `flock` 管理的进程锁；进程退出或异常终止后自动释放
 
-systemd timer 每 6 小时执行一次检查。脚本按 `config.etag` 发 `If-None-Match`，服务端返回 `304` 或相同 ETag 时直接跳过。
+systemd timer 每 1 分钟执行一次检查。脚本按 `config.etag` 发 `If-None-Match`，服务端返回 `304` 或相同 ETag 时直接跳过。
 
 如果本地文件已经是新内容，但运行中的 Mihomo 还没应用，可以手动执行一次：
 

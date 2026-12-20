@@ -78,6 +78,7 @@ jobs:
           fi
           if [ "${TRACK}" = arm32 ]; then
             git apply ../homenet/firmware/redmi-ax3000/patches/0001-home-net-cr8809-arm32-device-support.patch
+            git apply ../homenet/firmware/redmi-ax3000/patches/0002-openwrt-ipq50xx-uniphy-gmac-probe.patch
             dts=target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq5018-redmi-ax3000-ubootmod.dts
             common=target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq5018-cr880x.dtsi
             upgrade=target/linux/qualcommax/ipq50xx-arm/base-files/lib/upgrade/platform.sh
@@ -248,6 +249,7 @@ jobs:
             cp homenet/firmware/redmi-ax3000/candidate.feeds.conf artifact/
           elif [ "${TRACK}" = arm32 ]; then
             cp homenet/firmware/redmi-ax3000/patches/0001-home-net-cr8809-arm32-device-support.patch artifact/
+            cp homenet/firmware/redmi-ax3000/patches/0002-openwrt-ipq50xx-uniphy-gmac-probe.patch artifact/
             cp homenet/firmware/redmi-ax3000/arm32.feeds.conf artifact/
           fi
           (

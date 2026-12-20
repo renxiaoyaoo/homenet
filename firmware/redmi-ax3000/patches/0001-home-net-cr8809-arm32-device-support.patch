@@ -2364,7 +2364,7 @@ index 92fd10a..92cb056 100644
 +		caldata_extract "0:art" 0x26800 0x20000
 +		;;
  	yuncore,ax830)
- 		caldata_extract "0:art" 0x4c000 0x20000
+ 		caldata_extract "0:ART" 0x4c000 0x20000
 diff --git a/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh b/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh
 index 7fe9728..7b80311 100644
 --- a/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh

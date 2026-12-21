@@ -212,8 +212,10 @@ jobs:
             target="openwrt/bin/targets/qualcommax/ipq50xx"
             pattern='*xiaomi_redmi-ax3000-ubootmod*'
           elif [ "${TRACK}" = arm32 ]; then
-            target="openwrt/bin/targets/qualcommax/ipq50xx_arm"
             pattern='*xiaomi_redmi-ax3000-ubootmod*'
+            found="$(find openwrt/bin/targets -type f -name "${pattern}.manifest" -print -quit)"
+            test -n "${found}"
+            target="$(dirname "${found}")"
           else
             target="openwrt/bin/targets/ipq50xx/arm"
             pattern='*redmi_ax3000*'

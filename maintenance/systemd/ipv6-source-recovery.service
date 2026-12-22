@@ -1,0 +1,9 @@
+[Unit]
+Description=Reconcile Pi IPv6 source address after prefix rotation
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/sbin/ipv6-source-recovery.sh

@@ -1,0 +1,27 @@
+#!/bin/sh
+# NetworkManager dispatcher: run the IPv6 source recovery reconcile when the
+# watched interface's addresses or routes may have changed. NM has no
+# dedicated address-change event; dhcp6-change covers DHCPv6 changes and
+# connectivity-change covers reachability transitions. The systemd timer is
+# the missed-event backstop. Install at:
+#   /etc/NetworkManager/dispatcher.d/90-ipv6-source-recovery (0755, root:root)
+# The recovery script is installed at /usr/local/sbin/ipv6-source-recovery.sh.
+IFACE="${IPV6_RECOVERY_IFACE:-eth0}"
+SCRIPT="/usr/local/sbin/ipv6-source-recovery.sh"
+
+# connectivity-change is a global action: NM supplies an empty interface
+# ($1) for it, so it must be handled BEFORE the interface filter below,
+# or the trigger exits without running.
+case "$2" in
+    connectivity-change)
+        [ -x "$SCRIPT" ] && exec "$SCRIPT"
+        ;;
+esac
+
+[ "$1" = "$IFACE" ] || exit 0
+case "$2" in
+    up|dhcp6-change)
+        [ -x "$SCRIPT" ] && exec "$SCRIPT"
+        ;;
+esac
+exit 0
